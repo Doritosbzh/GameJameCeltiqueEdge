@@ -1,5 +1,7 @@
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
+using UnityEngine.UI;
 
 // A mettre sur l'objet "voitures". Fait défiler les voitures du menu.
 public class CarSelector : MonoBehaviour
@@ -11,7 +13,6 @@ public class CarSelector : MonoBehaviour
     [SerializeField] private Vector3 carLocalPosition = new Vector3(2f, 0f, 2f);
     [SerializeField] private float carYaw = 130f;
     [SerializeField] private float spinSpeed = 25f; // > 0 pour faire tourner la voiture
-    private Transform rotation;
 
     private Vector3 spawnPosition;
     private Quaternion spawnRotation;
@@ -38,7 +39,7 @@ public class CarSelector : MonoBehaviour
     private void Update()
     {
         var kb = Keyboard.current;
-        if (kb != null)
+        if (kb != null && !IsTyping())
         {
             if (kb.rightArrowKey.wasPressedThisFrame) Next();
             if (kb.leftArrowKey.wasPressedThisFrame) Previous();
@@ -47,18 +48,25 @@ public class CarSelector : MonoBehaviour
             CurrentCar.transform.Rotate(0f, spinSpeed * Time.deltaTime, 0f, Space.World);
     }
 
-    // A brancher sur les boutons (OnClick)
-    public void Next()
+    // A brancher sur les boutons (OnClick). La nouvelle voiture garde l'angle de la précédente.
+    public void Next() => ShowKeepingRotation(CurrentIndex + 1);
+    public void Previous() => ShowKeepingRotation(CurrentIndex - 1);
+
+    private void ShowKeepingRotation(int index)
     {
-        rotation = CurrentCar.transform;
-        Show(CurrentIndex + 1);
-        CurrentCar.transform.rotation = rotation.rotation;
+        if (CurrentCar == null) { Show(index); return; }
+        Quaternion rot = CurrentCar.transform.rotation;   // on copie l'angle avant de détruire l'ancienne voiture
+        Show(index);
+        if (CurrentCar != null) CurrentCar.transform.rotation = rot;
     }
-    public void Previous()
+
+    // Pas de changement de voiture avec les flèches pendant qu'on écrit dans un champ (ex: l'IP du lobby)
+    private static bool IsTyping()
     {
-        rotation = CurrentCar.transform;
-        Show(CurrentIndex - 1);
-        CurrentCar.transform.rotation = rotation.rotation;
+        var selected = EventSystem.current != null ? EventSystem.current.currentSelectedGameObject : null;
+        if (selected == null) return false;
+        var field = selected.GetComponent<InputField>();
+        return field != null && field.isFocused;
     }
 
     public void Show(int index)

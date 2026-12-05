@@ -16,6 +16,10 @@ public class MenuItemHighlight : MonoBehaviour, IPointerEnterHandler, IPointerEx
 
     private void OnEnable() => Refresh();
 
+    // Quand le panneau est caché, Unity n'envoie pas OnDeselect : on remet l'état à zéro
+    // pour que le texte ne reste pas blanc (invisible sur le fond blanc) au retour.
+    private void OnDisable() { selected = false; Refresh(); }
+
     // La sélection suit la souris : un seul bouton est surligné à la fois.
     public void OnPointerEnter(PointerEventData e)
     {
