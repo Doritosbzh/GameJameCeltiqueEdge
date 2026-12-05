@@ -15,6 +15,13 @@ public class Player : NetworkBehaviour
 
     #region Functions
     #region Initialization
+    public void Start()
+    {
+        if (!IsOwner)
+            return;
+
+        FindCheckpoint();
+    }
     #endregion //Initialization
 
     #region Core
@@ -32,6 +39,21 @@ public class Player : NetworkBehaviour
         else
         {
             Debug.Log($"Player ('{name}':{PlayerId}) passed the last checkpoint!");
+        }
+    }
+
+    public void FindCheckpoint()
+    {
+        Checkpoint[] checkpoints = FindObjectsByType<Checkpoint>();
+
+        foreach (Checkpoint checkpoint in checkpoints)
+        {
+            if (checkpoint.Id != 0)
+                continue;
+
+            nextCheckpoint = checkpoint;
+            UnityEditor.EditorUtility.SetDirty(this); // so the assignment gets saved
+            return;
         }
     }
     #endregion //Core
@@ -52,19 +74,7 @@ public class Player : NetworkBehaviour
         if (nextCheckpoint != null || !gameObject.scene.IsValid())
             return;
 
-        Checkpoint[] checkpoints = FindObjectsByType<Checkpoint>();
-
-        foreach (Checkpoint checkpoint in checkpoints)
-        {
-            if (checkpoint.Id != 0)
-                continue;
-
-            nextCheckpoint = checkpoint;
-            UnityEditor.EditorUtility.SetDirty(this); // so the assignment gets saved
-            return;
-        }
-
-        Debug.LogWarning("No Checkpoint with Id 0 found in the scene", this);
+        FindCheckpoint();
     }
 #endif //UNITY_EDITOR
     #endregion //Dev
