@@ -15,6 +15,9 @@ public class Player : NetworkBehaviour
     [SerializeField] private Checkpoint nextCheckpoint;
 
     [SerializeField] private PlayerInput playerInput;
+    [SerializeField] private Transform[] viewpoints;
+
+    private int _currentViewpointIndex = 0;
     #endregion //Variables
 
     #region Functions
@@ -34,12 +37,15 @@ public class Player : NetworkBehaviour
         base.OnNetworkSpawn();
 
         playerInput.enabled = IsOwner;
+        if (IsOwner)
+            CameraManager.Instance.SetViewPoint(viewpoints[_currentViewpointIndex]);
     }
 
     public override void OnGainedOwnership()
     {
         base.OnGainedOwnership();
         playerInput.enabled = true;
+        CameraManager.Instance.SetViewPoint(viewpoints[0]);
     }
 
     public override void OnLostOwnership()
@@ -50,6 +56,12 @@ public class Player : NetworkBehaviour
     #endregion //Initialization
 
     #region Core
+    public void NextView()
+    {
+        _currentViewpointIndex = (_currentViewpointIndex == viewpoints.Length - 1) ? 0 : _currentViewpointIndex + 1;
+        CameraManager.Instance.SetViewPoint(viewpoints[_currentViewpointIndex]);
+    }
+
     public void OnCheckpointPassed(ulong id)
     {
         if (id != nextCheckpoint.Id)
@@ -80,6 +92,15 @@ public class Player : NetworkBehaviour
             UnityEditor.EditorUtility.SetDirty(this); // so the assignment gets saved
             return;
         }
+    }
+
+    private void Update()
+    {
+        if (!IsOwner) // only your own player controls your camera
+            return;
+
+        if (Keyboard.current != null && Keyboard.current.cKey.wasPressedThisFrame)
+            NextView();
     }
     #endregion //Core
 
