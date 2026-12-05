@@ -11,6 +11,10 @@ namespace EzerealLIGHT
         [SerializeField] float driftStiffnessMultiplier = 0.4f; // lower = slides more
         float rearBaseStiffness;
 
+        [SerializeField] float driftBlendSpeed = 4f; // higher = snappier
+        float driftTarget = 0f;
+        float driftAmount = 0f;
+
         WheelFrictionCurve fLWSidewaysFriction;
         WheelFrictionCurve fRWSidewaysFriction;
         WheelFrictionCurve rLWSidewaysFriction;
@@ -120,57 +124,22 @@ namespace EzerealLIGHT
             };
         }
 
-        public void StartDrifting(float currentHandbrakeValue)
+        public void StartDrifting(float handbrakeValue) { driftTarget = handbrakeValue; }
+        public void StopDrifting() { driftTarget = 0f; }
+
+        void FixedUpdate()
         {
-            if (ezerealCarController != null)
-            {
-                //use if you need to
+            if (ezerealCarController == null) return;
+            if (Mathf.Approximately(driftAmount, driftTarget)) return;
 
-                //rLwheelForwardFriction.extremumSlip = 
-                //rRwheelForwardFriction.extremumSlip = 
-                //rLwheelForwardFriction.extremumValue = 
-                //rRwheelForwardFriction.extremumValue = 
+            driftAmount = Mathf.MoveTowards(driftAmount, driftTarget, driftBlendSpeed * Time.fixedDeltaTime);
 
-                rLWSidewaysFriction.extremumSlip = 3f * currentHandbrakeValue;
-                rRWSidewaysFriction.extremumSlip = 3f * currentHandbrakeValue;
-                rLWSidewaysFriction.extremumValue = 0.7f * currentHandbrakeValue;
-                rRWSidewaysFriction.extremumValue = 0.7f * currentHandbrakeValue;
+            float s = rearBaseStiffness * Mathf.Lerp(1f, driftStiffnessMultiplier, driftAmount);
+            rLWSidewaysFriction.stiffness = s;
+            rRWSidewaysFriction.stiffness = s;
 
-                //Debug.Log(rLWSidewaysFriction.extremumSlip.ToString());
-
-                //ezerealCarController.rearLeftWheelCollider.forwardFriction = rLwheelForwardFriction;
-                //ezerealCarController.rearRightWheelCollider.forwardFriction = rRwheelForwardFriction;
-
-                ezerealCarController.rearLeftWheelCollider.sidewaysFriction = rLWSidewaysFriction;
-                ezerealCarController.rearRightWheelCollider.sidewaysFriction = rRWSidewaysFriction;
-            }
-        }
-
-        public void StopDrifting()
-        {
-            if (ezerealCarController != null)
-            {
-                //use if you need to
-
-                //rLwheelForwardFriction.extremumSlip = 
-                //rRwheelForwardFriction.extremumSlip = 
-                //rLwheelForwardFriction.extremumValue = 
-                //rRwheelForwardFriction.extremumValue = 
-
-                //Set default value here
-                rLWSidewaysFriction.extremumSlip = defaultSideSlip;
-                rRWSidewaysFriction.extremumSlip = defaultSideSlip;
-                rLWSidewaysFriction.extremumValue = defaultSideValue;
-                rRWSidewaysFriction.extremumValue = defaultSideValue;
-
-                //Debug.Log(rLWSidewaysFriction.extremumSlip.ToString());
-
-                //ezerealCarController.rearLeftWheelCollider.forwardFriction = rLwheelForwardFriction;
-                //ezerealCarController.rearRightWheelCollider.forwardFriction = rRwheelForwardFriction;
-
-                ezerealCarController.rearLeftWheelCollider.sidewaysFriction = rLWSidewaysFriction;
-                ezerealCarController.rearRightWheelCollider.sidewaysFriction = rRWSidewaysFriction;
-            }
+            ezerealCarController.rearLeftWheelCollider.sidewaysFriction = rLWSidewaysFriction;
+            ezerealCarController.rearRightWheelCollider.sidewaysFriction = rRWSidewaysFriction;
         }
     }
 }

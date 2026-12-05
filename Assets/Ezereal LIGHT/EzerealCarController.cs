@@ -279,7 +279,7 @@ namespace EzerealLIGHT
         {
             targetSteerAngle = turnValue.Get<float>() * maxSteerAngle;
         }
-
+/*
         void Steering()
         {
             float speedFactor01 = Mathf.InverseLerp(0f, 120f, Mathf.Abs(currentSpeed));
@@ -298,20 +298,32 @@ namespace EzerealLIGHT
             UpdateWheel(rearLeftWheelCollider, rearLeftWheelMesh);
             UpdateWheel(rearRightWheelCollider, rearRightWheelMesh);
         }
+*/
+
+        void Steering()
+        {
+            float adjustedspeedFactor = Mathf.InverseLerp(20, maxForwardSpeed, currentSpeed); //minimum speed affecting steerAngle is 20
+            float adjustedTurnAngle = targetSteerAngle * (1 - adjustedspeedFactor); //based on current speed.
+            currentSteerAngle = Mathf.Lerp(currentSteerAngle, adjustedTurnAngle, Time.deltaTime * steeringSpeed);
+
+            frontLeftWheelCollider.steerAngle = currentSteerAngle;
+            frontRightWheelCollider.steerAngle = currentSteerAngle;
+
+            UpdateWheel(frontLeftWheelCollider, frontLeftWheelMesh);
+            UpdateWheel(frontRightWheelCollider, frontRightWheelMesh);
+            UpdateWheel(rearLeftWheelCollider, rearLeftWheelMesh);
+            UpdateWheel(rearRightWheelCollider, rearRightWheelMesh);
+        }
 
         void Slowdown()
         {
-            if (vehicleRB != null)
-            {
-                if (currentAccelerationValue == 0 && currentBrakeValue == 0 && currentHandbrakeValue == 0)
-                {
-#if UNITY_6000_0_OR_NEWER
-                    vehicleRB.linearVelocity = Vector3.Lerp(vehicleRB.linearVelocity, Vector3.zero, Time.deltaTime * decelerationSpeed);
-#else
-                    vehicleRB.velocity = Vector3.Lerp(vehicleRB.velocity, Vector3.zero, Time.deltaTime * decelerationSpeed);
-#endif
-                }
-            }
+            if (vehicleRB == null) return;
+            if (currentAccelerationValue != 0 || currentBrakeValue != 0 || currentHandbrakeValue != 0) return;
+
+            Vector3 v = vehicleRB.linearVelocity;
+            Vector3 h = Vector3.Lerp(new Vector3(v.x, 0f, v.z), Vector3.zero, Time.fixedDeltaTime * decelerationSpeed);
+            v = new Vector3(h.x, v.y, h.z);
+            vehicleRB.linearVelocity = v;
         }
 
         void OnDownShift()
