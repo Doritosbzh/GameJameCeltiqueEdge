@@ -9194,6 +9194,7 @@ MonoBehaviour:
   ipField: {fileID: 9200000112}
   statusText: {fileID: 9200000076}
   port: 7777
+  lobbySceneName: Lobby
 --- !u!1 &9200000002
 GameObject:
   m_ObjectHideFlags: 0
@@ -11720,7 +11721,7 @@ MonoBehaviour:
     LoadSceneTimeOut: 120
     SpawnTimeout: 10
     EnableNetworkLogs: 1
-    NetworkTopology: 0
+    NetworkTopology: 1
     UseCMBService: 0
     AutoSpawnPlayerPrefabClientSide: 1
     NetworkMessageMetrics: 1
