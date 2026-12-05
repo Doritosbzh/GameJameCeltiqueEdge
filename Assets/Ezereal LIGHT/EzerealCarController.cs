@@ -279,26 +279,6 @@ namespace EzerealLIGHT
         {
             targetSteerAngle = turnValue.Get<float>() * maxSteerAngle;
         }
-/*
-        void Steering()
-        {
-            float speedFactor01 = Mathf.InverseLerp(0f, 120f, Mathf.Abs(currentSpeed));
-            float maxAngleAtSpeed = Mathf.Lerp(maxSteerAngle, 3f, speedFactor01);
-
-            float steerInput = Mathf.Clamp(targetSteerAngle / maxSteerAngle, -1f, 1f);
-            float desired = steerInput * maxAngleAtSpeed;
-
-            currentSteerAngle = Mathf.MoveTowards(currentSteerAngle, desired, steeringSpeed * 20f * Time.fixedDeltaTime);
-
-            frontLeftWheelCollider.steerAngle = currentSteerAngle;
-            frontRightWheelCollider.steerAngle = currentSteerAngle;
-
-            UpdateWheel(frontLeftWheelCollider, frontLeftWheelMesh);
-            UpdateWheel(frontRightWheelCollider, frontRightWheelMesh);
-            UpdateWheel(rearLeftWheelCollider, rearLeftWheelMesh);
-            UpdateWheel(rearRightWheelCollider, rearRightWheelMesh);
-        }
-*/
 
         void Steering()
         {
@@ -391,14 +371,8 @@ namespace EzerealLIGHT
 
             if (vehicleRB != null) // Unity uses m/s as for default. So I convert from m/s to km/h. For mph use 2.23694f instead of 3.6f.
             {
-#if UNITY_6000_0_OR_NEWER
                 currentSpeed = Vector3.Dot(vehicleRB.gameObject.transform.forward, vehicleRB.linearVelocity);
                 currentSpeed *= 3.6f;
-#else
-                currentSpeed = Vector3.Dot(vehicleRB.gameObject.transform.forward, vehicleRB.velocity);
-                currentSpeed *= 3.6f; 
-                UpdateSpeedText(currentSpeed);
-#endif
 
             }
 
