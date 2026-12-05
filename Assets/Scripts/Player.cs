@@ -1,6 +1,8 @@
 using Unity.Netcode;
 using UnityEngine;
+using UnityEngine.InputSystem;
 
+[RequireComponent(typeof(PlayerInput))]
 public class Player : NetworkBehaviour
 {
     #region Variables
@@ -11,16 +13,39 @@ public class Player : NetworkBehaviour
     /// </summary>
     public NetworkVariable<ulong> NextCheckpointId { get; private set; } = new NetworkVariable<ulong>(0, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Owner);
     [SerializeField] private Checkpoint nextCheckpoint;
+
+    [SerializeField] private PlayerInput playerInput;
     #endregion //Variables
 
     #region Functions
     #region Initialization
+    public void Awake()
+    {
+        playerInput = GetComponent<PlayerInput>();
+    }
+
     public void Start()
     {
-        if (!IsOwner)
-            return;
-
         FindCheckpoint();
+    }
+
+    public override void OnNetworkSpawn()
+    {
+        base.OnNetworkSpawn();
+
+        playerInput.enabled = IsOwner;
+    }
+
+    public override void OnGainedOwnership()
+    {
+        base.OnGainedOwnership();
+        playerInput.enabled = true;
+    }
+
+    public override void OnLostOwnership()
+    {
+        base.OnLostOwnership();
+        playerInput.enabled = false;
     }
     #endregion //Initialization
 
