@@ -2,65 +2,50 @@ using System.Net;
 using Unity.Netcode;
 using Unity.Netcode.Transports.UTP;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 
 public class ConnexionReseau : MonoBehaviour
 {
-    [SerializeField] private GameObject menu;          // le panneau à cacher
-    [SerializeField] private InputField champIP;
-    [SerializeField] private Button boutonHeberger;
-    [SerializeField] private Button boutonRejoindre;
+    [SerializeField] private InputField ipTextField;
+    [SerializeField] private Button hostButton;
+    [SerializeField] private Button joinButton;
 
-    private const ushort Port = 7777;
+    private const ushort port = 7777;
 
     private void Start()
     {
-        boutonHeberger.onClick.AddListener(Heberger);
-        boutonRejoindre.onClick.AddListener(Rejoindre);
-        NetworkManager.Singleton.OnClientDisconnectCallback += QuandDeconnecte;
+        hostButton.onClick.AddListener(Host);
+        joinButton.onClick.AddListener(Join);
     }
 
-    private void OnDestroy()
-    {
-        if (NetworkManager.Singleton != null)
-            NetworkManager.Singleton.OnClientDisconnectCallback -= QuandDeconnecte;
-    }
-
-    private void Heberger()
+    private void Host()
     {
         var transport = NetworkManager.Singleton.GetComponent<UnityTransport>();
-        // "0.0.0.0" : accepte les joueurs venant d'autres PC
-        transport.SetConnectionData("127.0.0.1", Port, "0.0.0.0");
+        transport.SetConnectionData("127.0.0.1", port, "0.0.0.0");
 
         if (NetworkManager.Singleton.StartHost())
-            menu.SetActive(false);
+            NetworkManager.Singleton.SceneManager.LoadScene("Lobby", LoadSceneMode.Single);
         else
-            Debug.LogError("Impossible d'héberger (port déjà utilisé ?)");
+            Debug.LogError("Can't host");
     }
 
-    private void Rejoindre()
+    private void Join()
     {
-        string ip = champIP.text.Trim();
+        string ip = ipTextField.text.Trim();
 
         if (!IPAddress.TryParse(ip, out _))
         {
-            Debug.LogWarning("Adresse IP invalide : " + ip);
+            Debug.LogWarning("Ip invalide : " + ip);
             return;
         }
 
         var transport = NetworkManager.Singleton.GetComponent<UnityTransport>();
-        transport.SetConnectionData(ip, Port);
+        transport.SetConnectionData(ip, port);
 
         if (NetworkManager.Singleton.StartClient())
-            menu.SetActive(false);
+            NetworkManager.Singleton.SceneManager.LoadScene("Lobby", LoadSceneMode.Single);
         else
-            Debug.LogError("Impossible de démarrer le client");
-    }
-
-    // Côté client : connexion échouée ou hôte parti, on réaffiche le menu
-    private void QuandDeconnecte(ulong clientId)
-    {
-        if (!NetworkManager.Singleton.IsServer && menu != null)
-            menu.SetActive(true);
+            Debug.LogError("Can't start the client");
     }
 }

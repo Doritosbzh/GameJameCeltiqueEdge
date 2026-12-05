@@ -963,10 +963,9 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: c0ac7bae2d196ba4ea2847f9bbc10b81, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::ConnexionReseau
-  menu: {fileID: 694064607}
-  champIP: {fileID: 188411917}
-  boutonHeberger: {fileID: 232205949}
-  boutonRejoindre: {fileID: 2078992713}
+  ipTextField: {fileID: 188411917}
+  hostButton: {fileID: 232205949}
+  joinButton: {fileID: 2078992713}
 --- !u!1 &1525704277
 GameObject:
   m_ObjectHideFlags: 0
