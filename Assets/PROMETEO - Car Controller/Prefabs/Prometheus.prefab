@@ -97,9 +97,9 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: c0fefceefe666bb4682b272ec8c5bdd0, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
-  maxSpeed: 120
+  maxSpeed: 300
   maxReverseSpeed: 45
-  accelerationMultiplier: 6
+  accelerationMultiplier: 20
   maxSteeringAngle: 35
   steeringSpeed: 0.5
   brakeForce: 450

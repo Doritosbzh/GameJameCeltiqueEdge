@@ -23,11 +23,11 @@ public class PrometeoCarController : MonoBehaviour
   [Space(20)]
   //[Header("CAR SETUP")]
   [Space(10)]
-  [Range(20, 190)]
+  [Range(20, 400)]
   public int maxSpeed = 90; //The maximum speed that the car can reach in km/h.
   [Range(10, 120)]
   public int maxReverseSpeed = 45; //The maximum speed that the car can reach while going on reverse in km/h.
-  [Range(1, 10)]
+  [Range(1, 30)]
   public int accelerationMultiplier = 2; // How fast the car can accelerate. 1 is a slow acceleration and 10 is the fastest.
   [Space(10)]
   [Range(10, 45)]
@@ -143,8 +143,6 @@ public class PrometeoCarController : MonoBehaviour
   float driftingAxis;
   float localVelocityZ;
   float localVelocityX;
-  bool deceleratingCar;
-  bool touchControlsSetup = false;
   /*
   The following variables are used to store information about sideways friction of the wheels (such as
   extremumSlip,extremumValue, asymptoteSlip, asymptoteValue and stiffness). We change this values to
@@ -161,776 +159,268 @@ public class PrometeoCarController : MonoBehaviour
 
   // INPUT (filled by PlayerInput "Send Messages")
   float throttleInput, reverseInput, steerInput, handbrakeInput;
-  bool handbrakeWasHeld;
 
   void OnAccelerate(InputValue v) { throttleInput = v.Get<float>(); }
   void OnBrake(InputValue v) { reverseInput = v.Get<float>(); } // S / reverse in this controller
   void OnSteer(InputValue v) { steerInput = v.Get<float>(); }
   void OnHandbrake(InputValue v) { handbrakeInput = v.Get<float>(); }
 
-  void FixedUpdate()
-  {
-    Vector3 dbg = transform.InverseTransformDirection(carRigidbody.linearVelocity);
-    Debug.Log($"localX {dbg.x:F2}  localZ {dbg.z:F2}  tractionLocked {isTractionLocked}  grounded FL {frontLeftCollider.isGrounded} RL {rearLeftCollider.isGrounded}");
-  }
+  [Space(10)]
+  [Tooltip("Sideways grip while driving normally. Higher = car follows its wheels more (less 'crab').")]
+  [Range(0f, 15f)]
+  public float lateralGrip = 6f;
+  [Tooltip("Fraction of the grip that is kept while the handbrake drift is fully engaged. Lower = longer slides.")]
+  [Range(0f, 1f)]
+  public float driftGrip = 0.4f;
+  [Tooltip("Steering is reduced by this fraction at top speed, for stable high-speed driving.")]
+  [Range(0f, 0.9f)]
+  public float highSpeedSteerReduction = 0.6f;
+  [Tooltip("Extra yaw help while drifting so the car rotates nicely into the slide.")]
+  [Range(0f, 5f)]
+  public float driftYawAssist = 0.3f;
+  [Tooltip("Maximum spin rate (rad/s) allowed while drifting. Prevents spin-outs / U-turns.")]
+  [Range(0.5f, 4f)]
+  public float maxDriftYawRate = 1.4f;
 
-  // Start is called before the first frame update
+  float driftAmount;          // 0 = full grip, 1 = full drift
+  float rearBaseStiffnessL, rearBaseStiffnessR;
+  float steerTarget;          // current smoothed steering input -1..1
+  bool touchControlsSetup = false;
+
   void Start()
   {
-    //In this part, we set the 'carRigidbody' value with the Rigidbody attached to this
-    //gameObject. Also, we define the center of mass of the car with the Vector3 given
-    //in the inspector.
-    carRigidbody = gameObject.GetComponent<Rigidbody>();
+    carRigidbody = GetComponent<Rigidbody>();
     carRigidbody.centerOfMass = bodyMassCenter;
+    carRigidbody.interpolation = RigidbodyInterpolation.Interpolate;
+    carRigidbody.angularDamping = 1f;
 
-    //Initial setup to calculate the drift value of the car. This part could look a bit
-    //complicated, but do not be afraid, the only thing we're doing here is to save the default
-    //friction values of the car wheels so we can set an appropiate drifting value later.
-    FLwheelFriction = new WheelFrictionCurve();
-    FLwheelFriction.extremumSlip = frontLeftCollider.sidewaysFriction.extremumSlip;
-    FLWextremumSlip = frontLeftCollider.sidewaysFriction.extremumSlip;
-    FLwheelFriction.extremumValue = frontLeftCollider.sidewaysFriction.extremumValue;
-    FLwheelFriction.asymptoteSlip = frontLeftCollider.sidewaysFriction.asymptoteSlip;
-    FLwheelFriction.asymptoteValue = frontLeftCollider.sidewaysFriction.asymptoteValue;
-    FLwheelFriction.stiffness = frontLeftCollider.sidewaysFriction.stiffness;
-    FRwheelFriction = new WheelFrictionCurve();
-    FRwheelFriction.extremumSlip = frontRightCollider.sidewaysFriction.extremumSlip;
-    FRWextremumSlip = frontRightCollider.sidewaysFriction.extremumSlip;
-    FRwheelFriction.extremumValue = frontRightCollider.sidewaysFriction.extremumValue;
-    FRwheelFriction.asymptoteSlip = frontRightCollider.sidewaysFriction.asymptoteSlip;
-    FRwheelFriction.asymptoteValue = frontRightCollider.sidewaysFriction.asymptoteValue;
-    FRwheelFriction.stiffness = frontRightCollider.sidewaysFriction.stiffness;
-    RLwheelFriction = new WheelFrictionCurve();
-    RLwheelFriction.extremumSlip = rearLeftCollider.sidewaysFriction.extremumSlip;
-    RLWextremumSlip = rearLeftCollider.sidewaysFriction.extremumSlip;
-    RLwheelFriction.extremumValue = rearLeftCollider.sidewaysFriction.extremumValue;
-    RLwheelFriction.asymptoteSlip = rearLeftCollider.sidewaysFriction.asymptoteSlip;
-    RLwheelFriction.asymptoteValue = rearLeftCollider.sidewaysFriction.asymptoteValue;
-    RLwheelFriction.stiffness = rearLeftCollider.sidewaysFriction.stiffness;
-    RRwheelFriction = new WheelFrictionCurve();
-    RRwheelFriction.extremumSlip = rearRightCollider.sidewaysFriction.extremumSlip;
-    RRWextremumSlip = rearRightCollider.sidewaysFriction.extremumSlip;
-    RRwheelFriction.extremumValue = rearRightCollider.sidewaysFriction.extremumValue;
-    RRwheelFriction.asymptoteSlip = rearRightCollider.sidewaysFriction.asymptoteSlip;
-    RRwheelFriction.asymptoteValue = rearRightCollider.sidewaysFriction.asymptoteValue;
-    RRwheelFriction.stiffness = rearRightCollider.sidewaysFriction.stiffness;
+    rearBaseStiffnessL = rearLeftCollider.sidewaysFriction.stiffness;
+    rearBaseStiffnessR = rearRightCollider.sidewaysFriction.stiffness;
 
-    // We save the initial pitch of the car engine sound.
-    if (carEngineSound != null)
+    if (carEngineSound != null) initialCarEngineSoundPitch = carEngineSound.pitch;
+
+    if (useUI) InvokeRepeating(nameof(CarSpeedUI), 0f, 0.1f);
+    else if (carSpeedText != null) carSpeedText.text = "0";
+
+    if (useSounds) InvokeRepeating(nameof(CarSounds), 0f, 0.1f);
+    else
     {
-      initialCarEngineSoundPitch = carEngineSound.pitch;
+      if (carEngineSound != null) carEngineSound.Stop();
+      if (tireScreechSound != null) tireScreechSound.Stop();
     }
 
-    // We invoke 2 methods inside this script. CarSpeedUI() changes the text of the UI object that stores
-    // the speed of the car and CarSounds() controls the engine and drifting sounds. Both methods are invoked
-    // in 0 seconds, and repeatedly called every 0.1 seconds.
-    if (useUI)
-    {
-      InvokeRepeating("CarSpeedUI", 0f, 0.1f);
-    }
-    else if (!useUI)
-    {
-      if (carSpeedText != null)
-      {
-        carSpeedText.text = "0";
-      }
-    }
-
-    if (useSounds)
-    {
-      InvokeRepeating("CarSounds", 0f, 0.1f);
-    }
-    else if (!useSounds)
-    {
-      if (carEngineSound != null)
-      {
-        carEngineSound.Stop();
-      }
-      if (tireScreechSound != null)
-      {
-        tireScreechSound.Stop();
-      }
-    }
-
-    if (!useEffects)
-    {
-      if (RLWParticleSystem != null)
-      {
-        RLWParticleSystem.Stop();
-      }
-      if (RRWParticleSystem != null)
-      {
-        RRWParticleSystem.Stop();
-      }
-      if (RLWTireSkid != null)
-      {
-        RLWTireSkid.emitting = false;
-      }
-      if (RRWTireSkid != null)
-      {
-        RRWTireSkid.emitting = false;
-      }
-    }
+    if (!useEffects) StopEffects();
 
     if (useTouchControls)
     {
-      if (throttleButton != null && reverseButton != null &&
-      turnRightButton != null && turnLeftButton != null
-      && handbrakeButton != null)
+      if (throttleButton != null && reverseButton != null && turnRightButton != null &&
+          turnLeftButton != null && handbrakeButton != null)
       {
-
         throttlePTI = throttleButton.GetComponent<PrometeoTouchInput>();
         reversePTI = reverseButton.GetComponent<PrometeoTouchInput>();
         turnLeftPTI = turnLeftButton.GetComponent<PrometeoTouchInput>();
         turnRightPTI = turnRightButton.GetComponent<PrometeoTouchInput>();
         handbrakePTI = handbrakeButton.GetComponent<PrometeoTouchInput>();
         touchControlsSetup = true;
-
       }
       else
       {
-        String ex = "Touch controls are not completely set up. You must drag and drop your scene buttons in the" +
-        " PrometeoCarController component.";
-        Debug.LogWarning(ex);
+        Debug.LogWarning("Touch controls are not completely set up. You must drag and drop your scene buttons in the PrometeoCarController component.");
       }
     }
-
   }
 
-  // Update is called once per frame
-  void Update()
+  void FixedUpdate()
   {
+    float dt = Time.fixedDeltaTime;
 
-    //CAR DATA
-
-    // We determine the speed of the car.
-    carSpeed = (2 * Mathf.PI * frontLeftCollider.radius * frontLeftCollider.rpm * 60) / 1000;
-    // Save the local velocity of the car in the x axis. Used to know if the car is drifting.
-    localVelocityX = transform.InverseTransformDirection(carRigidbody.linearVelocity).x;
-    // Save the local velocity of the car in the z axis. Used to know if the car is going forward or backwards.
-    localVelocityZ = transform.InverseTransformDirection(carRigidbody.linearVelocity).z;
-
-    //CAR PHYSICS
-
-    /*
-    The next part is regarding to the car controller. First, it checks if the user wants to use touch controls (for
-    mobile devices) or analog input controls (WASD + Space).
-
-    The following methods are called whenever a certain key is pressed. For example, in the first 'if' we call the
-    method GoForward() if the user has pressed W.
-
-    In this part of the code we specify what the car needs to do if the user presses W (throttle), S (reverse),
-    A (turn left), D (turn right) or Space bar (handbrake).
-    */
+    // ---- Read input (keyboard/gamepad or touch) ----
+    float throttle = throttleInput, reverse = reverseInput, steer = steerInput, handbrake = handbrakeInput;
     if (useTouchControls && touchControlsSetup)
     {
+      throttle = throttlePTI.buttonPressed ? 1f : 0f;
+      reverse = reversePTI.buttonPressed ? 1f : 0f;
+      steer = (turnRightPTI.buttonPressed ? 1f : 0f) - (turnLeftPTI.buttonPressed ? 1f : 0f);
+      handbrake = handbrakePTI.buttonPressed ? 1f : 0f;
+    }
+    bool handbrakeHeld = handbrake > 0.1f;
+    float drive = Mathf.Clamp(throttle - reverse, -1f, 1f);
 
-      if (throttlePTI.buttonPressed)
-      {
-        CancelInvoke("DecelerateCar");
-        deceleratingCar = false;
-        GoForward();
-      }
-      if (reversePTI.buttonPressed)
-      {
-        CancelInvoke("DecelerateCar");
-        deceleratingCar = false;
-        GoReverse();
-      }
+    // ---- Car data ----
+    Vector3 localVel = transform.InverseTransformDirection(carRigidbody.linearVelocity);
+    localVelocityX = localVel.x;
+    localVelocityZ = localVel.z;
+    carSpeed = localVel.z * 3.6f; // signed km/h
+    float speedKmh = Mathf.Abs(carSpeed);
+    float speed01 = Mathf.Clamp01(speedKmh / Mathf.Max(1, maxSpeed));
+    bool grounded = rearLeftCollider.isGrounded || rearRightCollider.isGrounded;
 
-      if (turnLeftPTI.buttonPressed)
-      {
-        TurnLeft();
-      }
-      if (turnRightPTI.buttonPressed)
-      {
-        TurnRight();
-      }
-      if (handbrakePTI.buttonPressed)
-      {
-        CancelInvoke("DecelerateCar");
-        deceleratingCar = false;
-        Handbrake();
-      }
-      if (!handbrakePTI.buttonPressed)
-      {
-        RecoverTraction();
-      }
-      if ((!throttlePTI.buttonPressed && !reversePTI.buttonPressed))
-      {
-        ThrottleOff();
-      }
-      if ((!reversePTI.buttonPressed && !throttlePTI.buttonPressed) && !handbrakePTI.buttonPressed && !deceleratingCar)
-      {
-        InvokeRepeating("DecelerateCar", 0f, 0.1f);
-        deceleratingCar = true;
-      }
-      if (!turnLeftPTI.buttonPressed && !turnRightPTI.buttonPressed && steeringAxis != 0f)
-      {
-        ResetSteeringAngle();
-      }
+    isTractionLocked = handbrakeHeld;
+    isDrifting = grounded && speedKmh > 15f && Mathf.Abs(localVelocityX) > 2.5f;
 
+    // ---- Steering (speed sensitive, smoothed) ----
+    steerTarget = Mathf.MoveTowards(steerTarget, Mathf.Clamp(steer, -1f, 1f), dt * (3f + 10f * steeringSpeed));
+    steeringAxis = steerTarget;
+    float angle = steerTarget * maxSteeringAngle * (1f - highSpeedSteerReduction * speed01);
+    frontLeftCollider.steerAngle = angle;
+    frontRightCollider.steerAngle = angle;
+
+    // ---- Engine / brakes ----
+    float motor = 0f, brake = 0f;
+    bool wantsAgainstMotion = (drive > 0.1f && localVelocityZ < -1f) || (drive < -0.1f && localVelocityZ > 1f);
+    if (wantsAgainstMotion && !handbrakeHeld)
+    {
+      brake = brakeForce;
+    }
+    else if (Mathf.Abs(drive) > 0.1f)
+    {
+      float limit = drive > 0f ? maxSpeed : maxReverseSpeed;
+      // Smooth power falloff near top speed instead of a hard cut.
+      float falloff = Mathf.Clamp01((limit - speedKmh) / (limit * 0.25f));
+      throttleAxis = Mathf.MoveTowards(throttleAxis, drive, dt * 4f);
+      motor = accelerationMultiplier * 60f * throttleAxis * falloff;
     }
     else
     {
-
-      bool throttleHeld = throttleInput > 0.1f;
-      bool reverseHeld = reverseInput > 0.1f;
-      bool leftHeld = steerInput < -0.1f;
-      bool rightHeld = steerInput > 0.1f;
-      bool handbrakeHeld = handbrakeInput > 0.1f;
-
-      if (throttleHeld)
-      {
-        CancelInvoke("DecelerateCar");
-        deceleratingCar = false;
-        GoForward();
-      }
-      if (reverseHeld)
-      {
-        CancelInvoke("DecelerateCar");
-        deceleratingCar = false;
-        GoReverse();
-      }
-
-      if (leftHeld)
-      {
-        TurnLeft();
-      }
-      if (rightHeld)
-      {
-        TurnRight();
-      }
-
-      if (handbrakeHeld)
-      {
-        CancelInvoke("DecelerateCar");
-        deceleratingCar = false;
-        Handbrake();
-      }
-      if (!handbrakeHeld && handbrakeWasHeld)
-      {
-        RecoverTraction();   // same as the old GetKeyUp(Space)
-      }
-      handbrakeWasHeld = handbrakeHeld;
-
-      if (!throttleHeld && !reverseHeld)
-      {
-        ThrottleOff();
-      }
-      if (!throttleHeld && !reverseHeld && !handbrakeHeld && !deceleratingCar)
-      {
-        InvokeRepeating("DecelerateCar", 0f, 0.1f);
-        deceleratingCar = true;
-      }
-      if (!leftHeld && !rightHeld && steeringAxis != 0f)
-      {
-        ResetSteeringAngle();
-      }
-
+      throttleAxis = Mathf.MoveTowards(throttleAxis, 0f, dt * 6f);
+      brake = handbrakeHeld ? 0f : decelerationMultiplier * 25f; // gentle engine braking (none while drifting)
     }
 
-    // We call the method AnimateWheelMeshes() in order to match the wheel collider movements with the 3D meshes of the wheels.
-    AnimateWheelMeshes();
+    ApplyTorque(motor, brake);
 
+    // ---- Grip / drift ----
+    driftAmount = Mathf.MoveTowards(driftAmount, handbrakeHeld && speedKmh > 10f ? 1f : 0f, dt * (handbrakeHeld ? 2.5f : 2f));
+    float rearStiff = Mathf.Lerp(1f, 0.75f, driftAmount);
+    SetRearStiffness(rearBaseStiffnessL * rearStiff, rearBaseStiffnessR * rearStiff);
+
+    if (grounded)
+    {
+      float grip = lateralGrip * Mathf.Lerp(1f, driftGrip, driftAmount);
+      // Rotate the velocity toward the car's heading WITHOUT losing speed
+      // (killing the sideways speed made the drift feel like braking).
+      Vector3 horiz = carRigidbody.linearVelocity;
+      float vy = horiz.y;
+      horiz.y = 0f;
+      float mag = horiz.magnitude;
+      if (mag > 0.5f)
+      {
+        Vector3 fwd = transform.forward;
+        fwd.y = 0f;
+        fwd.Normalize();
+        if (Vector3.Dot(horiz, fwd) < 0f) fwd = -fwd;
+        Vector3 dir = Vector3.Slerp(horiz / mag, fwd, Mathf.Clamp01(grip * dt));
+        horiz = dir * mag;
+        carRigidbody.linearVelocity = new Vector3(horiz.x, vy, horiz.z);
+      }
+
+      // Help the car rotate into the slide while drifting.
+      if (driftAmount > 0.05f)
+        carRigidbody.AddTorque(transform.up * steerTarget * driftYawAssist * driftAmount * speed01 * 8f, ForceMode.Acceleration);
+
+      // Hard cap on spin rate: the car can slide but never spins into a U-turn.
+      Vector3 av = carRigidbody.angularVelocity;
+      av.y = Mathf.Clamp(av.y, -maxDriftYawRate, maxDriftYawRate);
+      carRigidbody.angularVelocity = av;
+
+      // Mild downforce for stability at speed.
+      carRigidbody.AddForce(-transform.up * (Mathf.Min(carRigidbody.linearVelocity.sqrMagnitude * 0.008f, 12f)), ForceMode.Acceleration);
+    }
   }
 
-  // This method converts the car speed data from float to string, and then set the text of the UI carSpeedText with this value.
+  void Update()
+  {
+    DriftCarPS();
+  }
+
+  void LateUpdate()
+  {
+    AnimateWheelMeshes();
+  }
+
+  void ApplyTorque(float motor, float brake)
+  {
+    frontLeftCollider.motorTorque = motor;
+    frontRightCollider.motorTorque = motor;
+    rearLeftCollider.motorTorque = motor;
+    rearRightCollider.motorTorque = motor;
+    frontLeftCollider.brakeTorque = brake;
+    frontRightCollider.brakeTorque = brake;
+    rearLeftCollider.brakeTorque = brake;
+    rearRightCollider.brakeTorque = brake;
+  }
+
+  void SetRearStiffness(float left, float right)
+  {
+    WheelFrictionCurve l = rearLeftCollider.sidewaysFriction;
+    l.stiffness = left;
+    rearLeftCollider.sidewaysFriction = l;
+    WheelFrictionCurve r = rearRightCollider.sidewaysFriction;
+    r.stiffness = right;
+    rearRightCollider.sidewaysFriction = r;
+  }
+
   public void CarSpeedUI()
   {
-
-    if (useUI)
-    {
-      try
-      {
-        float absoluteCarSpeed = Mathf.Abs(carSpeed);
-        carSpeedText.text = Mathf.RoundToInt(absoluteCarSpeed).ToString();
-      }
-      catch (Exception ex)
-      {
-        Debug.LogWarning(ex);
-      }
-    }
-
+    if (useUI && carSpeedText != null)
+      carSpeedText.text = Mathf.RoundToInt(Mathf.Abs(carSpeed)).ToString();
   }
 
-  // This method controls the car sounds. For example, the car engine will sound slow when the car speed is low because the
-  // pitch of the sound will be at its lowest point. On the other hand, it will sound fast when the car speed is high because
-  // the pitch of the sound will be the sum of the initial pitch + the car speed divided by 100f.
-  // Apart from that, the tireScreechSound will play whenever the car starts drifting or losing traction.
   public void CarSounds()
   {
-
-    if (useSounds)
+    if (!useSounds) return;
+    if (carEngineSound != null)
+      carEngineSound.pitch = initialCarEngineSoundPitch + carRigidbody.linearVelocity.magnitude / 25f;
+    if (tireScreechSound != null)
     {
-      try
-      {
-        if (carEngineSound != null)
-        {
-          float engineSoundPitch = initialCarEngineSoundPitch + (Mathf.Abs(carRigidbody.linearVelocity.magnitude) / 25f);
-          carEngineSound.pitch = engineSoundPitch;
-        }
-        if ((isDrifting) || (isTractionLocked && Mathf.Abs(carSpeed) > 12f))
-        {
-          if (!tireScreechSound.isPlaying)
-          {
-            tireScreechSound.Play();
-          }
-        }
-        else if ((!isDrifting) && (!isTractionLocked || Mathf.Abs(carSpeed) < 12f))
-        {
-          tireScreechSound.Stop();
-        }
-      }
-      catch (Exception ex)
-      {
-        Debug.LogWarning(ex);
-      }
+      bool screech = isDrifting || (isTractionLocked && Mathf.Abs(carSpeed) > 12f);
+      if (screech && !tireScreechSound.isPlaying) tireScreechSound.Play();
+      else if (!screech && tireScreechSound.isPlaying) tireScreechSound.Stop();
     }
-    else if (!useSounds)
-    {
-      if (carEngineSound != null && carEngineSound.isPlaying)
-      {
-        carEngineSound.Stop();
-      }
-      if (tireScreechSound != null && tireScreechSound.isPlaying)
-      {
-        tireScreechSound.Stop();
-      }
-    }
-
   }
 
-  //
-  //STEERING METHODS
-  //
-
-  //The following method turns the front car wheels to the left. The speed of this movement will depend on the steeringSpeed variable.
-  public void TurnLeft()
-  {
-    steeringAxis = steeringAxis - (Time.deltaTime * 10f * steeringSpeed);
-    if (steeringAxis < -1f)
-    {
-      steeringAxis = -1f;
-    }
-    var steeringAngle = steeringAxis * maxSteeringAngle;
-    frontLeftCollider.steerAngle = Mathf.Lerp(frontLeftCollider.steerAngle, steeringAngle, steeringSpeed);
-    frontRightCollider.steerAngle = Mathf.Lerp(frontRightCollider.steerAngle, steeringAngle, steeringSpeed);
-  }
-
-  //The following method turns the front car wheels to the right. The speed of this movement will depend on the steeringSpeed variable.
-  public void TurnRight()
-  {
-    steeringAxis = steeringAxis + (Time.deltaTime * 10f * steeringSpeed);
-    if (steeringAxis > 1f)
-    {
-      steeringAxis = 1f;
-    }
-    var steeringAngle = steeringAxis * maxSteeringAngle;
-    frontLeftCollider.steerAngle = Mathf.Lerp(frontLeftCollider.steerAngle, steeringAngle, steeringSpeed);
-    frontRightCollider.steerAngle = Mathf.Lerp(frontRightCollider.steerAngle, steeringAngle, steeringSpeed);
-  }
-
-  //The following method takes the front car wheels to their default position (rotation = 0). The speed of this movement will depend
-  // on the steeringSpeed variable.
-  public void ResetSteeringAngle()
-  {
-    if (steeringAxis < 0f)
-    {
-      steeringAxis = steeringAxis + (Time.deltaTime * 10f * steeringSpeed);
-    }
-    else if (steeringAxis > 0f)
-    {
-      steeringAxis = steeringAxis - (Time.deltaTime * 10f * steeringSpeed);
-    }
-    if (Mathf.Abs(frontLeftCollider.steerAngle) < 1f)
-    {
-      steeringAxis = 0f;
-    }
-    var steeringAngle = steeringAxis * maxSteeringAngle;
-    frontLeftCollider.steerAngle = Mathf.Lerp(frontLeftCollider.steerAngle, steeringAngle, steeringSpeed);
-    frontRightCollider.steerAngle = Mathf.Lerp(frontRightCollider.steerAngle, steeringAngle, steeringSpeed);
-  }
-
-  // This method matches both the position and rotation of the WheelColliders with the WheelMeshes.
   void AnimateWheelMeshes()
   {
-    try
-    {
-      Quaternion FLWRotation;
-      Vector3 FLWPosition;
-      frontLeftCollider.GetWorldPose(out FLWPosition, out FLWRotation);
-      frontLeftMesh.transform.position = FLWPosition;
-      frontLeftMesh.transform.rotation = FLWRotation;
-
-      Quaternion FRWRotation;
-      Vector3 FRWPosition;
-      frontRightCollider.GetWorldPose(out FRWPosition, out FRWRotation);
-      frontRightMesh.transform.position = FRWPosition;
-      frontRightMesh.transform.rotation = FRWRotation;
-
-      Quaternion RLWRotation;
-      Vector3 RLWPosition;
-      rearLeftCollider.GetWorldPose(out RLWPosition, out RLWRotation);
-      rearLeftMesh.transform.position = RLWPosition;
-      rearLeftMesh.transform.rotation = RLWRotation;
-
-      Quaternion RRWRotation;
-      Vector3 RRWPosition;
-      rearRightCollider.GetWorldPose(out RRWPosition, out RRWRotation);
-      rearRightMesh.transform.position = RRWPosition;
-      rearRightMesh.transform.rotation = RRWRotation;
-    }
-    catch (Exception ex)
-    {
-      Debug.LogWarning(ex);
-    }
+    UpdateWheel(frontLeftCollider, frontLeftMesh);
+    UpdateWheel(frontRightCollider, frontRightMesh);
+    UpdateWheel(rearLeftCollider, rearLeftMesh);
+    UpdateWheel(rearRightCollider, rearRightMesh);
   }
 
-  //
-  //ENGINE AND BRAKING METHODS
-  //
-
-  // This method apply positive torque to the wheels in order to go forward.
-  public void GoForward()
+  static void UpdateWheel(WheelCollider col, GameObject mesh)
   {
-    //If the forces aplied to the rigidbody in the 'x' asis are greater than
-    //3f, it means that the car is losing traction, then the car will start emitting particle systems.
-    if (Mathf.Abs(localVelocityX) > 2.5f)
-    {
-      isDrifting = true;
-      DriftCarPS();
-    }
-    else
-    {
-      isDrifting = false;
-      DriftCarPS();
-    }
-    // The following part sets the throttle power to 1 smoothly.
-    throttleAxis = throttleAxis + (Time.deltaTime * 3f);
-    if (throttleAxis > 1f)
-    {
-      throttleAxis = 1f;
-    }
-    //If the car is going backwards, then apply brakes in order to avoid strange
-    //behaviours. If the local velocity in the 'z' axis is less than -1f, then it
-    //is safe to apply positive torque to go forward.
-    if (localVelocityZ < -1f)
-    {
-      Brakes();
-    }
-    else
-    {
-      if (Mathf.RoundToInt(carSpeed) < maxSpeed)
-      {
-        //Apply positive torque in all wheels to go forward if maxSpeed has not been reached.
-        frontLeftCollider.brakeTorque = 0;
-        frontLeftCollider.motorTorque = (accelerationMultiplier * 50f) * throttleAxis;
-        frontRightCollider.brakeTorque = 0;
-        frontRightCollider.motorTorque = (accelerationMultiplier * 50f) * throttleAxis;
-        rearLeftCollider.brakeTorque = 0;
-        rearLeftCollider.motorTorque = (accelerationMultiplier * 50f) * throttleAxis;
-        rearRightCollider.brakeTorque = 0;
-        rearRightCollider.motorTorque = (accelerationMultiplier * 50f) * throttleAxis;
-      }
-      else
-      {
-        // If the maxSpeed has been reached, then stop applying torque to the wheels.
-        // IMPORTANT: The maxSpeed variable should be considered as an approximation; the speed of the car
-        // could be a bit higher than expected.
-        frontLeftCollider.motorTorque = 0;
-        frontRightCollider.motorTorque = 0;
-        rearLeftCollider.motorTorque = 0;
-        rearRightCollider.motorTorque = 0;
-      }
-    }
+    if (col == null || mesh == null) return;
+    col.GetWorldPose(out Vector3 pos, out Quaternion rot);
+    mesh.transform.SetPositionAndRotation(pos, rot);
   }
 
-  // This method apply negative torque to the wheels in order to go backwards.
-  public void GoReverse()
+  void StopEffects()
   {
-    //If the forces aplied to the rigidbody in the 'x' asis are greater than
-    //3f, it means that the car is losing traction, then the car will start emitting particle systems.
-    if (Mathf.Abs(localVelocityX) > 2.5f)
-    {
-      isDrifting = true;
-      DriftCarPS();
-    }
-    else
-    {
-      isDrifting = false;
-      DriftCarPS();
-    }
-    // The following part sets the throttle power to -1 smoothly.
-    throttleAxis = throttleAxis - (Time.deltaTime * 3f);
-    if (throttleAxis < -1f)
-    {
-      throttleAxis = -1f;
-    }
-    //If the car is still going forward, then apply brakes in order to avoid strange
-    //behaviours. If the local velocity in the 'z' axis is greater than 1f, then it
-    //is safe to apply negative torque to go reverse.
-    if (localVelocityZ > 1f)
-    {
-      Brakes();
-    }
-    else
-    {
-      if (Mathf.Abs(Mathf.RoundToInt(carSpeed)) < maxReverseSpeed)
-      {
-        //Apply negative torque in all wheels to go in reverse if maxReverseSpeed has not been reached.
-        frontLeftCollider.brakeTorque = 0;
-        frontLeftCollider.motorTorque = (accelerationMultiplier * 50f) * throttleAxis;
-        frontRightCollider.brakeTorque = 0;
-        frontRightCollider.motorTorque = (accelerationMultiplier * 50f) * throttleAxis;
-        rearLeftCollider.brakeTorque = 0;
-        rearLeftCollider.motorTorque = (accelerationMultiplier * 50f) * throttleAxis;
-        rearRightCollider.brakeTorque = 0;
-        rearRightCollider.motorTorque = (accelerationMultiplier * 50f) * throttleAxis;
-      }
-      else
-      {
-        //If the maxReverseSpeed has been reached, then stop applying torque to the wheels.
-        // IMPORTANT: The maxReverseSpeed variable should be considered as an approximation; the speed of the car
-        // could be a bit higher than expected.
-        frontLeftCollider.motorTorque = 0;
-        frontRightCollider.motorTorque = 0;
-        rearLeftCollider.motorTorque = 0;
-        rearRightCollider.motorTorque = 0;
-      }
-    }
+    if (RLWParticleSystem != null) RLWParticleSystem.Stop();
+    if (RRWParticleSystem != null) RRWParticleSystem.Stop();
+    if (RLWTireSkid != null) RLWTireSkid.emitting = false;
+    if (RRWTireSkid != null) RRWTireSkid.emitting = false;
   }
 
-  //The following function set the motor torque to 0 (in case the user is not pressing either W or S).
-  public void ThrottleOff()
-  {
-    frontLeftCollider.motorTorque = 0;
-    frontRightCollider.motorTorque = 0;
-    rearLeftCollider.motorTorque = 0;
-    rearRightCollider.motorTorque = 0;
-  }
-
-  // The following method decelerates the speed of the car according to the decelerationMultiplier variable, where
-  // 1 is the slowest and 10 is the fastest deceleration. This method is called by the function InvokeRepeating,
-  // usually every 0.1f when the user is not pressing W (throttle), S (reverse) or Space bar (handbrake).
-  public void DecelerateCar()
-  {
-    if (Mathf.Abs(localVelocityX) > 2.5f)
-    {
-      isDrifting = true;
-      DriftCarPS();
-    }
-    else
-    {
-      isDrifting = false;
-      DriftCarPS();
-    }
-    // The following part resets the throttle power to 0 smoothly.
-    if (throttleAxis != 0f)
-    {
-      if (throttleAxis > 0f)
-      {
-        throttleAxis = throttleAxis - (Time.deltaTime * 10f);
-      }
-      else if (throttleAxis < 0f)
-      {
-        throttleAxis = throttleAxis + (Time.deltaTime * 10f);
-      }
-      if (Mathf.Abs(throttleAxis) < 0.15f)
-      {
-        throttleAxis = 0f;
-      }
-    }
-    carRigidbody.linearVelocity = carRigidbody.linearVelocity * (1f / (1f + (0.025f * decelerationMultiplier)));
-    // Since we want to decelerate the car, we are going to remove the torque from the wheels of the car.
-    frontLeftCollider.motorTorque = 0;
-    frontRightCollider.motorTorque = 0;
-    rearLeftCollider.motorTorque = 0;
-    rearRightCollider.motorTorque = 0;
-    // If the magnitude of the car's velocity is less than 0.25f (very slow velocity), then stop the car completely and
-    // also cancel the invoke of this method.
-    if (carRigidbody.linearVelocity.magnitude < 0.25f)
-    {
-      carRigidbody.linearVelocity = Vector3.zero;
-      CancelInvoke("DecelerateCar");
-    }
-  }
-
-  // This function applies brake torque to the wheels according to the brake force given by the user.
-  public void Brakes()
-  {
-    frontLeftCollider.brakeTorque = brakeForce;
-    frontRightCollider.brakeTorque = brakeForce;
-    rearLeftCollider.brakeTorque = brakeForce;
-    rearRightCollider.brakeTorque = brakeForce;
-  }
-
-  // This function is used to make the car lose traction. By using this, the car will start drifting. The amount of traction lost
-  // will depend on the handbrakeDriftMultiplier variable. If this value is small, then the car will not drift too much, but if
-  // it is high, then you could make the car to feel like going on ice.
-  public void Handbrake()
-  {
-    CancelInvoke("RecoverTraction");
-    // We are going to start losing traction smoothly, there is were our 'driftingAxis' variable takes
-    // place. This variable will start from 0 and will reach a top value of 1, which means that the maximum
-    // drifting value has been reached. It will increase smoothly by using the variable Time.deltaTime.
-    driftingAxis = driftingAxis + (Time.deltaTime);
-    float secureStartingPoint = driftingAxis * FLWextremumSlip * handbrakeDriftMultiplier;
-
-    if (secureStartingPoint < FLWextremumSlip)
-    {
-      driftingAxis = FLWextremumSlip / (FLWextremumSlip * handbrakeDriftMultiplier);
-    }
-    if (driftingAxis > 1f)
-    {
-      driftingAxis = 1f;
-    }
-    //If the forces aplied to the rigidbody in the 'x' asis are greater than
-    //3f, it means that the car lost its traction, then the car will start emitting particle systems.
-    if (Mathf.Abs(localVelocityX) > 2.5f)
-    {
-      isDrifting = true;
-    }
-    else
-    {
-      isDrifting = false;
-    }
-    //If the 'driftingAxis' value is not 1f, it means that the wheels have not reach their maximum drifting
-    //value, so, we are going to continue increasing the sideways friction of the wheels until driftingAxis
-    // = 1f.
-    if (driftingAxis < 1f)
-    {
-      FLwheelFriction.extremumSlip = FLWextremumSlip * handbrakeDriftMultiplier * driftingAxis;
-      frontLeftCollider.sidewaysFriction = FLwheelFriction;
-
-      FRwheelFriction.extremumSlip = FRWextremumSlip * handbrakeDriftMultiplier * driftingAxis;
-      frontRightCollider.sidewaysFriction = FRwheelFriction;
-
-      RLwheelFriction.extremumSlip = RLWextremumSlip * handbrakeDriftMultiplier * driftingAxis;
-      rearLeftCollider.sidewaysFriction = RLwheelFriction;
-
-      RRwheelFriction.extremumSlip = RRWextremumSlip * handbrakeDriftMultiplier * driftingAxis;
-      rearRightCollider.sidewaysFriction = RRwheelFriction;
-    }
-
-    // Whenever the player uses the handbrake, it means that the wheels are locked, so we set 'isTractionLocked = true'
-    // and, as a consequense, the car starts to emit trails to simulate the wheel skids.
-    isTractionLocked = true;
-    DriftCarPS();
-
-  }
-
-  // This function is used to emit both the particle systems of the tires' smoke and the trail renderers of the tire skids
-  // depending on the value of the bool variables 'isDrifting' and 'isTractionLocked'.
   public void DriftCarPS()
   {
+    if (!useEffects) { StopEffects(); return; }
 
-    if (useEffects)
+    if (RLWParticleSystem != null && RRWParticleSystem != null)
     {
-      try
+      if (isDrifting)
       {
-        if (isDrifting)
-        {
-          RLWParticleSystem.Play();
-          RRWParticleSystem.Play();
-        }
-        else if (!isDrifting)
-        {
-          RLWParticleSystem.Stop();
-          RRWParticleSystem.Stop();
-        }
+        if (!RLWParticleSystem.isPlaying) RLWParticleSystem.Play();
+        if (!RRWParticleSystem.isPlaying) RRWParticleSystem.Play();
       }
-      catch (Exception ex)
-      {
-        Debug.LogWarning(ex);
-      }
-
-      try
-      {
-        if ((isTractionLocked || Mathf.Abs(localVelocityX) > 5f) && Mathf.Abs(carSpeed) > 12f)
-        {
-          RLWTireSkid.emitting = true;
-          RRWTireSkid.emitting = true;
-        }
-        else
-        {
-          RLWTireSkid.emitting = false;
-          RRWTireSkid.emitting = false;
-        }
-      }
-      catch (Exception ex)
-      {
-        Debug.LogWarning(ex);
-      }
-    }
-    else if (!useEffects)
-    {
-      if (RLWParticleSystem != null)
+      else
       {
         RLWParticleSystem.Stop();
-      }
-      if (RRWParticleSystem != null)
-      {
         RRWParticleSystem.Stop();
       }
-      if (RLWTireSkid != null)
-      {
-        RLWTireSkid.emitting = false;
-      }
-      if (RRWTireSkid != null)
-      {
-        RRWTireSkid.emitting = false;
-      }
     }
 
+    bool skid = (isTractionLocked || Mathf.Abs(localVelocityX) > 5f) && Mathf.Abs(carSpeed) > 12f;
+    if (RLWTireSkid != null) RLWTireSkid.emitting = skid;
+    if (RRWTireSkid != null) RRWTireSkid.emitting = skid;
   }
-
-  // This function is used to recover the traction of the car when the user has stopped using the car's handbrake.
-  public void RecoverTraction()
-  {
-    isTractionLocked = false;
-    driftingAxis = driftingAxis - (Time.deltaTime / 1.5f);
-    if (driftingAxis < 0f)
-    {
-      driftingAxis = 0f;
-    }
-
-    //If the 'driftingAxis' value is not 0f, it means that the wheels have not recovered their traction.
-    //We are going to continue decreasing the sideways friction of the wheels until we reach the initial
-    // car's grip.
-    if (FLwheelFriction.extremumSlip > FLWextremumSlip)
-    {
-      FLwheelFriction.extremumSlip = FLWextremumSlip * handbrakeDriftMultiplier * driftingAxis;
-      frontLeftCollider.sidewaysFriction = FLwheelFriction;
-
-      FRwheelFriction.extremumSlip = FRWextremumSlip * handbrakeDriftMultiplier * driftingAxis;
-      frontRightCollider.sidewaysFriction = FRwheelFriction;
-
-      RLwheelFriction.extremumSlip = RLWextremumSlip * handbrakeDriftMultiplier * driftingAxis;
-      rearLeftCollider.sidewaysFriction = RLwheelFriction;
-
-      RRwheelFriction.extremumSlip = RRWextremumSlip * handbrakeDriftMultiplier * driftingAxis;
-      rearRightCollider.sidewaysFriction = RRwheelFriction;
-
-      Invoke("RecoverTraction", Time.deltaTime);
-
-    }
-    else if (FLwheelFriction.extremumSlip < FLWextremumSlip)
-    {
-      FLwheelFriction.extremumSlip = FLWextremumSlip;
-      frontLeftCollider.sidewaysFriction = FLwheelFriction;
-
-      FRwheelFriction.extremumSlip = FRWextremumSlip;
-      frontRightCollider.sidewaysFriction = FRwheelFriction;
-
-      RLwheelFriction.extremumSlip = RLWextremumSlip;
-      rearLeftCollider.sidewaysFriction = RLwheelFriction;
-
-      RRwheelFriction.extremumSlip = RRWextremumSlip;
-      rearRightCollider.sidewaysFriction = RRwheelFriction;
-
-      driftingAxis = 0f;
-    }
-  }
-
 }
