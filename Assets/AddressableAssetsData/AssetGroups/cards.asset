@@ -1,0 +1,89 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: bbb281ee3bf0b054c82ac2347e9e782c, type: 3}
+  m_Name: cards
+  m_EditorClassIdentifier: Unity.Addressables.Editor::UnityEditor.AddressableAssets.Settings.AddressableAssetGroup
+  m_GroupName: cards
+  m_GUID: 5d83cd2da5d041c4295af9bf47cb2fc8
+  m_SerializeEntries:
+  - m_GUID: 0466f0ceaf05d1740a81c42815a9c463
+    m_Address: 10
+    m_ReadOnly: 0
+    m_SerializedLabels:
+    - card
+    FlaggedDuringContentUpdateRestriction: 0
+  - m_GUID: 0d2882f9576e02b4f93ab50c9f4da61a
+    m_Address: 3
+    m_ReadOnly: 0
+    m_SerializedLabels:
+    - card
+    FlaggedDuringContentUpdateRestriction: 0
+  - m_GUID: 1c1bdd98a352f2f4fb7a2270516d0c91
+    m_Address: 1
+    m_ReadOnly: 0
+    m_SerializedLabels:
+    - card
+    FlaggedDuringContentUpdateRestriction: 0
+  - m_GUID: 59301e1e15dcfb44faad531c2ca14a68
+    m_Address: 5
+    m_ReadOnly: 0
+    m_SerializedLabels:
+    - card
+    FlaggedDuringContentUpdateRestriction: 0
+  - m_GUID: 7d89ebe9eef9b4941ae9dc162bd2eaa2
+    m_Address: 6
+    m_ReadOnly: 0
+    m_SerializedLabels:
+    - card
+    FlaggedDuringContentUpdateRestriction: 0
+  - m_GUID: 85705a9e8f9bb3945bfa4863bb1486c3
+    m_Address: 7
+    m_ReadOnly: 0
+    m_SerializedLabels:
+    - card
+    FlaggedDuringContentUpdateRestriction: 0
+  - m_GUID: 8d39c58d82eb8bd4f99117c0aa8c6197
+    m_Address: 2
+    m_ReadOnly: 0
+    m_SerializedLabels:
+    - card
+    FlaggedDuringContentUpdateRestriction: 0
+  - m_GUID: b7da9623ef0eaea40a28b01352f7caf4
+    m_Address: 9
+    m_ReadOnly: 0
+    m_SerializedLabels:
+    - card
+    FlaggedDuringContentUpdateRestriction: 0
+  - m_GUID: bdb9bbce2a2c78f409bd47359991a9b0
+    m_Address: 8
+    m_ReadOnly: 0
+    m_SerializedLabels:
+    - card
+    FlaggedDuringContentUpdateRestriction: 0
+  - m_GUID: c0e782aae3f394f4aa37334f6cf15d7d
+    m_Address: back
+    m_ReadOnly: 0
+    m_SerializedLabels:
+    - card
+    FlaggedDuringContentUpdateRestriction: 0
+  - m_GUID: e22e5b10f97d5d746be80c957dc0dd35
+    m_Address: 4
+    m_ReadOnly: 0
+    m_SerializedLabels:
+    - card
+    FlaggedDuringContentUpdateRestriction: 0
+  m_ReadOnly: 0
+  m_Settings: {fileID: 11400000, guid: 6f71404fc02aedc4180459cefaba064b, type: 2}
+  m_SchemaSet:
+    m_Schemas:
+    - {fileID: 11400000, guid: 41313ce9b339ae342a06b87e6c6345e1, type: 2}
+    - {fileID: 11400000, guid: deed64e173157f944b6a45045f5ee2a1, type: 2}
