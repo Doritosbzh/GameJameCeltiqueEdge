@@ -34,7 +34,7 @@ public class LobbyRoom : MonoBehaviour
     [SerializeField] private int maxPlayers = 13;
 
     [Header("Scènes")]
-    private string gameSceneName = "CheckpointsScebe";
+    private string gameSceneName = "Circuit";
     [SerializeField] private string menuSceneName = "Menu";
     [SerializeField] private ushort port = 7777;
 

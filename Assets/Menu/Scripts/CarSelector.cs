@@ -17,6 +17,9 @@ public class CarSelector : MonoBehaviour
     private Vector3 spawnPosition;
     private Quaternion spawnRotation;
 
+    /// <summary>Voiture choisie dans le menu (survit aux changements de scène). Lue par Player.</summary>
+    public static int SelectedIndex { get; private set; }
+
     public int CurrentIndex { get; private set; }
     public GameObject CurrentCar { get; private set; }
 
@@ -74,6 +77,7 @@ public class CarSelector : MonoBehaviour
         if (carPrefabs == null || carPrefabs.Length == 0) return;
 
         CurrentIndex = (index % carPrefabs.Length + carPrefabs.Length) % carPrefabs.Length;
+        SelectedIndex = CurrentIndex;
         if (CurrentCar != null) Destroy(CurrentCar);
 
         CurrentCar = Instantiate(carPrefabs[CurrentIndex], transform);

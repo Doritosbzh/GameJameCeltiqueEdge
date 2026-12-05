@@ -32,7 +32,12 @@ public class CircuitManager : MonoBehaviour
                     Instantiate(carPrefab).SpawnAsPlayerObject(NetworkManager.Singleton.LocalClientId, true);
 
                 Debug.Log($"Player ('{NetworkManager.Singleton.LocalClient.PlayerObject.name}':{NetworkManager.Singleton.LocalClientId}) spawned at spawn point {GameManager.instance.players[i].rang}");
-                NetworkManager.Singleton.LocalClient.PlayerObject.transform.position = spawns[GameManager.instance.players[i].rang - 1].transform.position;
+                Transform spawn = spawns[(GameManager.instance.players[i].rang - 1) % spawns.Count];
+                NetworkObject po = NetworkManager.Singleton.LocalClient.PlayerObject;
+                var rb = po.GetComponent<Rigidbody>();
+                if (rb != null) { rb.linearVelocity = Vector3.zero; rb.angularVelocity = Vector3.zero; }
+                po.transform.SetPositionAndRotation(spawn.position, spawn.rotation);
+                if (rb != null) { rb.position = spawn.position; rb.rotation = spawn.rotation; }
                 break;
             }
 

@@ -14,4 +14,7 @@ EditorBuildSettings:
   - enabled: 1
     path: Assets/Scenes/checkpointsScebe.unity
     guid: 91651d6cfc4e5634292e2e548de21ba4
+  - enabled: 1
+    path: Assets/Scenes/Circuit.unity
+    guid: 3c3958509b543ddaab251249fb06ae41
   m_configObjects: {}

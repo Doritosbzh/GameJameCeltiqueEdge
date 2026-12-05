@@ -1,8 +1,17 @@
+using System.Collections.Generic;
 using UnityEngine;
 
 [RequireComponent(typeof(Collider))]
 public class Checkpoint : MonoBehaviour
 {
+    private static readonly Dictionary<ulong, Checkpoint> registry = new Dictionary<ulong, Checkpoint>();
+
+    /// <summary>Retrouve un checkpoint de la scène par son id (utilisé par le serveur pour classer les joueurs).</summary>
+    public static Checkpoint ById(ulong id)
+    {
+        return registry.TryGetValue(id, out Checkpoint c) && c != null ? c : null;
+    }
+
     #region Variables
     [field: SerializeField] public ulong Id { get; private set; }
 
@@ -19,6 +28,8 @@ public class Checkpoint : MonoBehaviour
 
     #region Functions
     #region Initialization
+    private void OnEnable() { registry[Id] = this; }
+    private void OnDisable() { if (registry.TryGetValue(Id, out Checkpoint c) && c == this) registry.Remove(Id); }
     #endregion //Initialization
 
     #region Core

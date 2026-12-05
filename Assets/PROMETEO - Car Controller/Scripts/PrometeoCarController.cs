@@ -165,6 +165,8 @@ public class PrometeoCarController : MonoBehaviour
   void OnSteer(InputValue v) { steerInput = v.Get<float>(); }
   void OnHandbrake(InputValue v) { handbrakeInput = v.Get<float>(); }
 
+  [HideInInspector] public bool locked; // true = car is held in place (card draw, countdown...)
+
   [Space(10)]
   [Tooltip("Sideways grip while driving normally. Higher = car follows its wheels more (less 'crab').")]
   [Range(0f, 15f)]
@@ -242,6 +244,13 @@ public class PrometeoCarController : MonoBehaviour
       reverse = reversePTI.buttonPressed ? 1f : 0f;
       steer = (turnRightPTI.buttonPressed ? 1f : 0f) - (turnLeftPTI.buttonPressed ? 1f : 0f);
       handbrake = handbrakePTI.buttonPressed ? 1f : 0f;
+    }
+    if (locked)
+    {
+      ApplyTorque(0f, brakeForce * 2f);
+      frontLeftCollider.steerAngle = 0f;
+      frontRightCollider.steerAngle = 0f;
+      return;
     }
     bool handbrakeHeld = handbrake > 0.1f;
     float drive = Mathf.Clamp(throttle - reverse, -1f, 1f);
