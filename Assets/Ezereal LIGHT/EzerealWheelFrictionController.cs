@@ -7,6 +7,10 @@ namespace EzerealLIGHT
         [Header("Ezereal References")]
         [SerializeField] EzerealCarController ezerealCarController;
 
+        [Header("Drift")]
+        [SerializeField] float driftStiffnessMultiplier = 0.4f; // lower = slides more
+        float rearBaseStiffness;
+
         WheelFrictionCurve fLWSidewaysFriction;
         WheelFrictionCurve fRWSidewaysFriction;
         WheelFrictionCurve rLWSidewaysFriction;
@@ -28,6 +32,8 @@ namespace EzerealLIGHT
 
                 defaultSideSlip = rLWSidewaysFriction.extremumSlip;
                 defaultSideValue = rLWSidewaysFriction.extremumValue;
+
+                rearBaseStiffness = rLWSidewaysFriction.stiffness;
             }
             else
             {
