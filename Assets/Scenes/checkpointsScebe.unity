@@ -981,7 +981,7 @@ MonoBehaviour:
   spawns:
   - {fileID: 1719788168}
   - {fileID: 1356516894}
-  carPrefab: {fileID: 3801301621712678528, guid: 1b10ec4ba63f696408471481a3881829, type: 3}
+  carPrefab: {fileID: 9086731586855894714, guid: 118efb371b3cff140ab04dd2ddf80a69, type: 3}
 --- !u!4 &1768601194
 Transform:
   m_ObjectHideFlags: 0
