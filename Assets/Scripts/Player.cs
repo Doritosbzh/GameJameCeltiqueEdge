@@ -26,6 +26,7 @@ public class Player : NetworkBehaviour
     [SerializeField] private GameObject[] carModels;
 
     private PrometeoCarController car;
+    private LineRenderer guideLine;   // la "red guideline" : voiture -> prochain checkpoint (visible dans le build)
 
     [SerializeField] private PlayerInput playerInput;
     [SerializeField] private Transform[] viewpoints;
@@ -39,6 +40,19 @@ public class Player : NetworkBehaviour
     {
         playerInput = GetComponent<PlayerInput>();
         car = GetComponent<PrometeoCarController>();
+
+        guideLine = RuntimeLines.Create(transform, "NextCheckpointGuide");
+        guideLine.positionCount = 2;
+        guideLine.widthMultiplier = 0.3f;
+        RuntimeLines.SetColor(guideLine, Color.violetRed);
+        guideLine.enabled = false;   // seulement pour le joueur local
+    }
+
+    /// <summary>Change le prochain checkpoint et met à jour la mise en évidence (joueur local seulement).</summary>
+    private void SetNextCheckpoint(Checkpoint cp)
+    {
+        nextCheckpoint = cp;
+        if (IsOwner) Checkpoint.Highlight(cp);
     }
 
     public void Start()
@@ -51,6 +65,8 @@ public class Player : NetworkBehaviour
         base.OnNetworkSpawn();
 
         playerInput.enabled = IsOwner;
+        guideLine.enabled = IsOwner;
+        if (IsOwner && nextCheckpoint != null) Checkpoint.Highlight(nextCheckpoint);
         if (IsOwner)
         {
             CameraManager.Instance.SetViewPoint(viewpoints[_currentViewpointIndex]);
@@ -99,6 +115,8 @@ public class Player : NetworkBehaviour
     {
         base.OnGainedOwnership();
         playerInput.enabled = true;
+        guideLine.enabled = true;
+        if (nextCheckpoint != null) Checkpoint.Highlight(nextCheckpoint);
         CameraManager.Instance.SetViewPoint(viewpoints[0]);
     }
 
@@ -106,6 +124,7 @@ public class Player : NetworkBehaviour
     {
         base.OnLostOwnership();
         playerInput.enabled = false;
+        guideLine.enabled = false;
     }
     #endregion //Initialization
 
@@ -133,7 +152,7 @@ public class Player : NetworkBehaviour
         if (nextCheckpoint.NextCheckpoint != null)
         {
             NextCheckpointId.Value = nextCheckpoint.NextCheckpoint.Id;
-            nextCheckpoint = nextCheckpoint.NextCheckpoint;
+            SetNextCheckpoint(nextCheckpoint.NextCheckpoint);
             Debug.Log($"Player ('{name}':{PlayerId}) passed checkpoint ('{nextCheckpoint.name}':{nextCheckpoint.Id})");
         }
         else
@@ -143,7 +162,7 @@ public class Player : NetworkBehaviour
             Debug.Log($"Player ('{name}':{PlayerId}) finished lap {LapsDone.Value}");
             if (firstCheckpoint != null)
             {
-                nextCheckpoint = firstCheckpoint;
+                SetNextCheckpoint(firstCheckpoint);
                 NextCheckpointId.Value = firstCheckpoint.Id;
             }
         }
@@ -173,12 +192,22 @@ public class Player : NetworkBehaviour
             if (checkpoint.Id != 0)
                 continue;
 
-            nextCheckpoint = checkpoint;
+            SetNextCheckpoint(checkpoint);
             firstCheckpoint = checkpoint;
 #if UNITY_EDITOR
             UnityEditor.EditorUtility.SetDirty(this); // so the assignment gets saved
 #endif
             return;
+        }
+    }
+
+    private void LateUpdate()
+    {
+        // red guideline : de la voiture au prochain checkpoint
+        if (guideLine != null && guideLine.enabled && nextCheckpoint != null)
+        {
+            guideLine.SetPosition(0, transform.position + Vector3.up * 0.8f);
+            guideLine.SetPosition(1, nextCheckpoint.transform.position + Vector3.up * 1.2f);
         }
     }
 
