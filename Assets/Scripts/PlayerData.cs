@@ -7,7 +7,8 @@ public struct PlayerData : INetworkSerializable, IEquatable<PlayerData>
     public bool ready;
     public int rang;
     public int targetNum;
-    public int points;
+    public int score;
+    public int raceFinished;
 
     public readonly bool Equals(PlayerData other)
     {
@@ -15,7 +16,7 @@ public struct PlayerData : INetworkSerializable, IEquatable<PlayerData>
             && ready == other.ready
             && rang == other.rang
             && targetNum == other.targetNum
-            && points == other.points;
+            && score == other.score;
     }
 
     public void NetworkSerialize<T>(BufferSerializer<T> serializer) where T : IReaderWriter
@@ -24,6 +25,6 @@ public struct PlayerData : INetworkSerializable, IEquatable<PlayerData>
         serializer.SerializeValue(ref ready);
         serializer.SerializeValue(ref rang);
         serializer.SerializeValue(ref targetNum);
-        serializer.SerializeValue(ref points);
+        serializer.SerializeValue(ref score);
     }
 }

@@ -1,11 +1,11 @@
 using System.Collections.Generic;
 using Unity.Netcode;
-using Unity.VisualScripting;
 using UnityEngine;
 
 public class CircuitManager : MonoBehaviour
 {
     [SerializeField] private List<Transform> spawns = new();
+    private int rang = 0;
 
     public static CircuitManager instance;
 
@@ -26,10 +26,18 @@ public class CircuitManager : MonoBehaviour
         {
             if (GameManager.instance.players[i].id == NetworkManager.Singleton.LocalClientId)
             {
-                NetworkManager.Singleton.LocalClient.PlayerObject.transform.position = spawns[GameManager.instance.players[i].rang - 1].transform.position;
+                Transform car = NetworkManager.Singleton.LocalClient.PlayerObject.transform;
+                car.SetPositionAndRotation(spawns[i].position, spawns[i].rotation);
                 break;
             }
-
         }
+    }
+
+    public void PlayerFinished(ulong id)
+    {
+        if (!GameManager.instance.IsServer) return;
+
+        rang++;
+        GameManager.instance.PlayerFinished(id, rang);
     }
 }

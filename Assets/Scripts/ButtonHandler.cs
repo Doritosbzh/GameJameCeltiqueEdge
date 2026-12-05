@@ -8,6 +8,6 @@ public class ButtonHandler : MonoBehaviour
     public void SetReady()
     {
         isReady = !isReady;
-        GameManager.instance.SetReady(isReady);
+        //GameManager.instance.SetReady(isReady);
     }
 }
