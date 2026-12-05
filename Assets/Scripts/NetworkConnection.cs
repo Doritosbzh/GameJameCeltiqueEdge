@@ -5,21 +5,12 @@ using UnityEngine;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 
-public class ConnexionReseau : MonoBehaviour
+public class NetworkConnection : MonoBehaviour
 {
     [SerializeField] private InputField ipTextField;
-    [SerializeField] private Button hostButton;
-    [SerializeField] private Button joinButton;
-
     private const ushort port = 7777;
 
-    private void Start()
-    {
-        hostButton.onClick.AddListener(Host);
-        joinButton.onClick.AddListener(Join);
-    }
-
-    private void Host()
+    public void Host()
     {
         var transport = NetworkManager.Singleton.GetComponent<UnityTransport>();
         transport.SetConnectionData("127.0.0.1", port, "0.0.0.0");
@@ -30,7 +21,7 @@ public class ConnexionReseau : MonoBehaviour
             Debug.LogError("Can't host");
     }
 
-    private void Join()
+    public void Join()
     {
         string ip = ipTextField.text.Trim();
 
@@ -43,9 +34,7 @@ public class ConnexionReseau : MonoBehaviour
         var transport = NetworkManager.Singleton.GetComponent<UnityTransport>();
         transport.SetConnectionData(ip, port);
 
-        if (NetworkManager.Singleton.StartClient())
-            NetworkManager.Singleton.SceneManager.LoadScene("Lobby", LoadSceneMode.Single);
-        else
+        if (!NetworkManager.Singleton.StartClient())
             Debug.LogError("Can't start the client");
     }
 }

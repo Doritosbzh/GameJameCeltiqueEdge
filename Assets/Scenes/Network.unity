@@ -347,7 +347,19 @@ MonoBehaviour:
   m_TargetGraphic: {fileID: 232205950}
   m_OnClick:
     m_PersistentCalls:
-      m_Calls: []
+      m_Calls:
+      - m_Target: {fileID: 694064612}
+        m_TargetAssemblyTypeName: ConnexionReseau, Assembly-CSharp
+        m_MethodName: Host
+        m_Mode: 1
+        m_Arguments:
+          m_ObjectArgument: {fileID: 0}
+          m_ObjectArgumentAssemblyTypeName: UnityEngine.Object, UnityEngine
+          m_IntArgument: 0
+          m_FloatArgument: 0
+          m_StringArgument: 
+          m_BoolArgument: 0
+        m_CallState: 2
 --- !u!114 &232205950
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -960,12 +972,10 @@ MonoBehaviour:
   m_GameObject: {fileID: 694064607}
   m_Enabled: 1
   m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: c0ac7bae2d196ba4ea2847f9bbc10b81, type: 3}
+  m_Script: {fileID: 11500000, guid: 9081b652695df7745895516a4e96104c, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::ConnexionReseau
   ipTextField: {fileID: 188411917}
-  hostButton: {fileID: 232205949}
-  joinButton: {fileID: 2078992713}
 --- !u!1 &1525704277
 GameObject:
   m_ObjectHideFlags: 0
@@ -1298,7 +1308,19 @@ MonoBehaviour:
   m_TargetGraphic: {fileID: 2078992714}
   m_OnClick:
     m_PersistentCalls:
-      m_Calls: []
+      m_Calls:
+      - m_Target: {fileID: 694064612}
+        m_TargetAssemblyTypeName: ConnexionReseau, Assembly-CSharp
+        m_MethodName: Join
+        m_Mode: 1
+        m_Arguments:
+          m_ObjectArgument: {fileID: 0}
+          m_ObjectArgumentAssemblyTypeName: UnityEngine.Object, UnityEngine
+          m_IntArgument: 0
+          m_FloatArgument: 0
+          m_StringArgument: 
+          m_BoolArgument: 0
+        m_CallState: 2
 --- !u!114 &2078992714
 MonoBehaviour:
   m_ObjectHideFlags: 0
