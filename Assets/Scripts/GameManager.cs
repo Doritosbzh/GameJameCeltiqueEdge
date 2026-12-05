@@ -65,7 +65,7 @@ public class GameManager : NetworkBehaviour
         };
 
         players.Add(newPlayer);
-        CheckAllReady();
+       // CheckAllReady();
     }
 
     private void OnLeaveGame(ulong id)
@@ -73,15 +73,15 @@ public class GameManager : NetworkBehaviour
         for (int i = 0; i < players.Count; i++)
             if (players[i].id == id)
                 players.RemoveAt(i);
-        CheckAllReady();
+        //CheckAllReady();
     }
 
-    public void SetReady(bool isReady)
+/*    public void SetReady(bool isReady)
     {
         IsReadyServerRpc(isReady);
-    }
+    }*/
 
-    [Rpc(SendTo.Server)]
+  /*  [Rpc(SendTo.Server)]
     private void IsReadyServerRpc(bool isReaddy, RpcParams rpcParams = default)
     {
         if (gameStarted) return;
@@ -97,9 +97,9 @@ public class GameManager : NetworkBehaviour
         }
 
         CheckAllReady();
-    }
+    }*/
 
-    private void CheckAllReady()
+/*    private void CheckAllReady()
     {
         if (gameStarted) return;
 
@@ -136,12 +136,12 @@ public class GameManager : NetworkBehaviour
         countdownRoutine = null;
         isCountingDown.Value = false;
         LoadLevel();
-    }
+    }*/
 
-    private void LoadLevel()
+/*    private void LoadLevel()
     {
         NetworkManager.SceneManager.LoadScene("DemoTest", LoadSceneMode.Single);
-    }
+    }*/
 
     private void OnSwitchScene(string sceneName, LoadSceneMode loadSceneMode, List<ulong> clientsCompleted, List<ulong> clientsTimedOut)
     {

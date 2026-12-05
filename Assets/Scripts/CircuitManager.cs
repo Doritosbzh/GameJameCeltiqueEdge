@@ -26,6 +26,7 @@ public class CircuitManager : MonoBehaviour
         {
             if (GameManager.instance.players[i].id == NetworkManager.Singleton.LocalClientId)
             {
+                Debug.Log($"Player ('{NetworkManager.Singleton.LocalClient.PlayerObject.name}':{NetworkManager.Singleton.LocalClientId}) spawned at spawn point {GameManager.instance.players[i].rang}");
                 NetworkManager.Singleton.LocalClient.PlayerObject.transform.position = spawns[GameManager.instance.players[i].rang - 1].transform.position;
                 break;
             }
