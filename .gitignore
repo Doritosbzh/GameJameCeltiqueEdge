@@ -114,3 +114,9 @@ InitTestScene*.unity*
 /[Aa]ssets/[Ss]ceneDependencyCache*
 
 /[Aa]ssets/Ezeral Assets/
+# Linux player build output
+/build_BackUpThisFolder_ButDontShipItWithYourGame/
+/build_Data/
+/build.x86_64
+/libdecor-*.so*
+/UnityPlayer.so
