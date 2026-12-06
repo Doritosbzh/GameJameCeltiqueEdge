@@ -33,8 +33,6 @@ public class GameManager : NetworkBehaviour
 
     public const int PhaseNone = 0, PhaseDraw = 1, PhaseCountdown = 2, PhaseRacing = 3, PhaseFinished = 4;
 
-    [SerializeField] private List<SceneAsset> levels = new();
-
     private Coroutine countdownRoutine;
     private bool gameStarted;
     private int currRang = 0;
@@ -165,8 +163,7 @@ public class GameManager : NetworkBehaviour
 
     private void OnSwitchScene(string sceneName, LoadSceneMode loadSceneMode, List<ulong> clientsCompleted, List<ulong> clientsTimedOut)
     {
-        // Une scène de course = une scène qui contient un CircuitManager (ou listée dans "levels")
-        bool isLevel = levels.Exists(e => e != null && e.name == sceneName) || FindAnyObjectByType<CircuitManager>() != null;
+        bool isLevel = FindAnyObjectByType<CircuitManager>() != null;
         if (!isLevel) return;
         PlacePlayerRpc();
 
