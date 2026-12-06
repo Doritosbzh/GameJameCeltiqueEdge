@@ -10,6 +10,11 @@ public class CircuitManager : MonoBehaviour
 
     public static CircuitManager instance;
 
+    public NetworkObject CarPrefab => carPrefab;
+    public int SpawnCount => spawns.Count;
+    /// <summary>Point de départ pour un slot (rang commence à 1).</summary>
+    public Transform GetSpawn(int rang) => spawns.Count == 0 ? transform : spawns[Mathf.Max(0, rang - 1) % spawns.Count];
+
     private void Awake()
     {
         if (instance == null)

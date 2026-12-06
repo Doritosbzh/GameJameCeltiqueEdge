@@ -25,6 +25,14 @@ public class GameManager : NetworkBehaviour
     public int cardCount = 10;
     [Tooltip("Secondes laissées aux autres après l'arrivée du premier")]
     public float finishGraceSeconds = 45f;
+    [Tooltip("Anti-AFK : secondes max pour atteindre le prochain checkpoint, sinon le joueur est éliminé (0 point)")]
+    public float checkpointTimeout = 30f;
+
+    /// <summary>Nombre de bots ajoutés par l'hôte (réglé dans le lobby).</summary>
+    public static int BotCount;
+    /// <summary>Les bots ont des ids à partir d'ici : jamais en conflit avec un id de client.</summary>
+    public const ulong BotIdBase = ulong.MaxValue - 1000;
+    public static bool IsBotId(ulong id) => id >= BotIdBase;
 
     /// <summary>0 = aucune course, 1 = pioche des cartes, 2 = décompte, 3 = course, 4 = terminée</summary>
     public NetworkVariable<int> racePhase = new(0);
@@ -166,6 +174,7 @@ public class GameManager : NetworkBehaviour
         bool isLevel = FindAnyObjectByType<CircuitManager>() != null;
         if (!isLevel) return;
         PlacePlayerRpc();
+        SetupBots();
 
         if (raceRoutine != null) StopCoroutine(raceRoutine);
         raceRoutine = StartCoroutine(RaceRoutine());
@@ -178,10 +187,51 @@ public class GameManager : NetworkBehaviour
     }
 
     // ====================================================================================
+    //  BOTS (serveur) : ajoutés à la liste des joueurs et spawnés à chaque chargement du circuit
+    // ====================================================================================
+    private void SetupBots()
+    {
+        // on retire les bots de la course précédente (Replay recharge la scène)
+        for (int i = players.Count - 1; i >= 0; i--)
+            if (players[i].isBot) players.RemoveAt(i);
+
+        CircuitManager cm = CircuitManager.instance;
+        if (cm == null || cm.CarPrefab == null) return;
+
+        int humans = players.Count;
+        int maxRang = 0;
+        for (int i = 0; i < players.Count; i++) maxRang = Mathf.Max(maxRang, players[i].rang);
+        int count = Mathf.Clamp(BotCount, 0, Mathf.Max(0, cm.SpawnCount - humans));
+
+        for (int b = 0; b < count; b++)
+        {
+            ulong id = BotIdBase + (ulong)b;
+            int rang = maxRang + b + 1;
+            players.Add(new PlayerData { id = id, isBot = true, ready = true, rang = rang, targetNum = -1 });
+
+            Transform spawn = cm.GetSpawn(rang);
+            NetworkObject car = Instantiate(cm.CarPrefab, spawn.position, spawn.rotation);
+            car.GetComponent<Player>().ConfigureAsBot(id);
+            car.Spawn(true);
+            car.SetOwnershipLock(true);   // l'hôte garde ses bots (pas de redistribution aux clients)
+        }
+    }
+
+    /// <summary>Données d'un joueur ou d'un bot dans la liste.</summary>
+    public bool TryGetData(ulong id, out PlayerData data)
+    {
+        for (int i = 0; i < players.Count; i++)
+            if (players[i].id == id) { data = players[i]; return true; }
+        data = default;
+        return false;
+    }
+
+    // ====================================================================================
     //  COURSE (serveur uniquement) : pioche -> décompte -> course -> scores
     // ====================================================================================
     private Coroutine raceRoutine;
     private readonly Dictionary<ulong, float> leadTime = new();
+    private readonly Dictionary<ulong, ulong> lastNextCp = new();   // anti-AFK : dernier checkpoint visé connu
     private int finishedCount;
     private float firstFinishAt = -1f;
 
@@ -204,6 +254,8 @@ public class GameManager : NetworkBehaviour
 
         ResetRaceData();
         DrawCards();
+        for (int i = 0; i < players.Count; i++)   // les bots piochent tout de suite
+            if (players[i].isBot) { PlayerData p = players[i]; p.revealed = true; players[i] = p; }
         racePhase.Value = PhaseDraw;
 
         // 2. pioche : chacun retourne sa carte (ou auto après 20 s)
@@ -228,6 +280,13 @@ public class GameManager : NetworkBehaviour
         // 4. course
         racePhase.Value = PhaseRacing;
         raceTime.Value = 0f;
+        lastNextCp.Clear();
+        for (int i = 0; i < players.Count; i++)
+        {
+            PlayerData p = players[i];
+            p.cpDeadline = checkpointTimeout;
+            players[i] = p;
+        }
         float lastPointsSync = 0f;
         while (racePhase.Value == PhaseRacing)
         {
@@ -257,6 +316,9 @@ public class GameManager : NetworkBehaviour
 
     private static Player GetPlayer(ulong id)
     {
+        Player registered = Player.ById(id);
+        if (registered != null) return registered;
+        if (IsBotId(id)) return null;
         var nm = NetworkManager.Singleton;
         if (nm == null || !nm.ConnectedClients.TryGetValue(id, out var client) || client.PlayerObject == null) return null;
         return client.PlayerObject.GetComponent<Player>();
@@ -271,6 +333,7 @@ public class GameManager : NetworkBehaviour
         {
             PlayerData p = players[i];
             p.targetNum = -1; p.revealed = false; p.points = 0; p.place = i + 1; p.finishPlace = 0; p.laps = 0;
+            p.missed = false; p.dnf = false; p.cpDeadline = 0f;
             players[i] = p;
             leadTime[p.id] = 0f;
         }
@@ -341,6 +404,7 @@ public class GameManager : NetworkBehaviour
             Player car = GetPlayer(p.id);
             float progress = car != null ? car.Progress : 0f;
             if (p.finishPlace > 0) progress = 1e9f - p.finishPlace;   // les arrivés restent devant, dans l'ordre d'arrivée
+            else if (p.dnf) progress = -1e9f + progress * 1e-6f;      // les éliminés restent derrière
             order.Add((i, progress));
         }
         order.Sort((a, b) => b.progress.CompareTo(a.progress));
@@ -361,10 +425,32 @@ public class GameManager : NetworkBehaviour
             int laps = car != null ? car.LapsDone.Value : 0;
             if (p.laps != laps) { p.laps = laps; changed = true; }
 
-            // points : temps passé en tête
-            if (p.finishPlace == 0)
+            bool racing = p.finishPlace == 0 && !p.dnf;
+
+            // checkpoint raté : pas de points tant qu'il n'est pas revenu le passer
+            bool missed = racing && car != null && car.MissedCheckpoint.Value;
+            if (p.missed != missed) { p.missed = missed; changed = true; }
+
+            // anti-AFK : chaque nouveau checkpoint repousse la limite ; limite dépassée = éliminé
+            if (racing && car != null)
             {
-                if (place == 1) leadTime[p.id] += dt;
+                ulong nextCp = car.NextCheckpointId.Value;
+                if (!lastNextCp.TryGetValue(p.id, out ulong known) || known != nextCp)
+                {
+                    if (lastNextCp.ContainsKey(p.id)) { p.cpDeadline = raceTime.Value + checkpointTimeout; changed = true; }
+                    lastNextCp[p.id] = nextCp;
+                }
+                if (checkpointTimeout > 0f && raceTime.Value > p.cpDeadline)
+                {
+                    p.dnf = true; p.missed = false; changed = true;
+                    Debug.Log($"Player {p.id} eliminated (no checkpoint for {checkpointTimeout}s)");
+                }
+            }
+
+            // points : temps passé en tête
+            if (racing && !p.dnf)
+            {
+                if (place == 1 && !p.missed) leadTime[p.id] += dt;
                 if (pointsDue)
                 {
                     int pts = Mathf.RoundToInt(leadTime[p.id] * leadPointsPerSecond);
@@ -373,7 +459,7 @@ public class GameManager : NetworkBehaviour
             }
 
             // arrivée
-            if (p.finishPlace == 0 && laps >= totalLaps)
+            if (p.finishPlace == 0 && !p.dnf && laps >= totalLaps)
             {
                 p.finishPlace = ++finishedCount;
                 if (firstFinishAt < 0f) firstFinishAt = Time.time;
@@ -383,7 +469,9 @@ public class GameManager : NetworkBehaviour
             if (changed) players[i] = p;
         }
 
-        bool everyoneDone = finishedCount >= n;
+        int dnfCount = 0;
+        for (int i = 0; i < n; i++) if (players[i].dnf && players[i].finishPlace == 0) dnfCount++;
+        bool everyoneDone = finishedCount + dnfCount >= n;
         bool graceOver = firstFinishAt >= 0f && Time.time - firstFinishAt > finishGraceSeconds;
         if (everyoneDone || graceOver) EndRace();
     }
@@ -392,13 +480,15 @@ public class GameManager : NetworkBehaviour
     {
         int n = players.Count;
 
-        // les joueurs qui n'ont pas fini sont classés selon leur progression
+        // les joueurs qui n'ont pas fini sont classés selon leur progression, les éliminés (AFK) en dernier
         var rest = new List<(int index, float progress)>();
         for (int i = 0; i < n; i++)
             if (players[i].finishPlace == 0)
             {
                 Player car = GetPlayer(players[i].id);
-                rest.Add((i, car != null ? car.Progress : 0f));
+                float prog = car != null ? car.Progress : 0f;
+                if (players[i].dnf) prog -= 1e9f;
+                rest.Add((i, prog));
             }
         rest.Sort((a, b) => b.progress.CompareTo(a.progress));
         foreach (var r in rest)
@@ -416,6 +506,7 @@ public class GameManager : NetworkBehaviour
             float basePts = Mathf.Max(0, n - p.finishPlace) * finishPointsPerPlace;
             float total = lead + basePts;
             if (p.finishPlace == p.targetNum) total *= Mathf.Max(1, rightPlaceMultiplier);
+            if (p.dnf) total = 0f;   // éliminé pour AFK : aucun point
             p.points = Mathf.RoundToInt(total);
             p.place = p.finishPlace;
             players[i] = p;

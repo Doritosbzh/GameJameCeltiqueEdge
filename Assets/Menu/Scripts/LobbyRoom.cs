@@ -45,6 +45,8 @@ public class LobbyRoom : MonoBehaviour
     private struct PlayerState { public ulong Id; public bool Ready; }
 
     private readonly List<PlayerState> players = new List<PlayerState>();   // copie locale (tout le monde)
+    private int botCount;                                                    // bots choisis par l'hôte (copie locale)
+    private GUIStyle botLabelStyle, botButtonStyle;
     private bool localReady;
     private bool leaving;
 
@@ -68,6 +70,7 @@ public class LobbyRoom : MonoBehaviour
 
         if (NM.IsServer)
         {
+            botCount = GameManager.BotCount;
             msg.RegisterNamedMessageHandler(MsgSetReady, OnSetReadyReceived);
             msg.RegisterNamedMessageHandler(MsgRequest, OnRequestReceived);
             NM.OnClientConnectedCallback += OnClientConnected;
@@ -137,8 +140,19 @@ public class LobbyRoom : MonoBehaviour
     }
 
     // --- Serveur ------------------------------------------------------------
+    /// <summary>Hôte : change le nombre de bots (limité par les places libres du lobby).</summary>
+    public void SetBotCount(int count)
+    {
+        if (Online && !NM.IsServer) return;
+        botCount = Mathf.Clamp(count, 0, Mathf.Max(0, maxPlayers - players.Count));
+        GameManager.BotCount = botCount;
+        if (Online) BroadcastState(); else Refresh();
+    }
+
     private void OnClientConnected(ulong id)
     {
+        if (players.Count + botCount >= maxPlayers && botCount > 0 && !players.Exists(p => p.Id == id))
+            SetBotCount(botCount - 1);   // un vrai joueur prend la place d'un bot
         if (players.Count >= maxPlayers && !players.Exists(p => p.Id == id))
         {
             NM.DisconnectClient(id, "Le lobby est plein (" + maxPlayers + " joueurs max).");
@@ -193,9 +207,10 @@ public class LobbyRoom : MonoBehaviour
 
         if (targets.Count > 0)
         {
-            using var writer = new FastBufferWriter(4 + players.Count * 9, Allocator.Temp);
+            using var writer = new FastBufferWriter(8 + players.Count * 9, Allocator.Temp);
             writer.WriteValueSafe(players.Count);
             foreach (var p in players) { writer.WriteValueSafe(p.Id); writer.WriteValueSafe(p.Ready); }
+            writer.WriteValueSafe(botCount);
             NM.CustomMessagingManager.SendNamedMessage(MsgState, targets, writer, NetworkDelivery.ReliableSequenced);
         }
         Refresh();
@@ -213,6 +228,7 @@ public class LobbyRoom : MonoBehaviour
             players.Add(new PlayerState { Id = id, Ready = ready });
             if (id == NM.LocalClientId) localReady = ready;
         }
+        reader.ReadValueSafe(out botCount);
         Refresh();
     }
 
@@ -241,6 +257,15 @@ public class LobbyRoom : MonoBehaviour
             bool used = i < players.Count;
             bool ready = used && players[i].Ready;
             if (ready) readyCount++;
+
+            // les bots occupent les emplacements après les joueurs, toujours prêts
+            if (!used && i < players.Count + botCount)
+            {
+                if (slotBackgrounds[i] != null) { slotBackgrounds[i].sprite = readySprite; slotBackgrounds[i].color = Color.white; }
+                if (i < slotNames.Length && slotNames[i] != null) { slotNames[i].text = "BOT " + (i - players.Count + 1); slotNames[i].color = Color.white; }
+                if (i < slotStatus.Length && slotStatus[i] != null) { slotStatus[i].text = "PRÊT"; slotStatus[i].color = Color.white; }
+                continue;
+            }
 
             if (slotBackgrounds[i] != null)
             {
@@ -273,11 +298,30 @@ public class LobbyRoom : MonoBehaviour
 
         if (infoText != null)
         {
-            string txt = readyCount + " / " + players.Count + " joueurs prêts  (" + maxPlayers + " max)";
+            string txt = readyCount + " / " + players.Count + " joueurs prêts" + (botCount > 0 ? "  + " + botCount + " bot(s)" : "") + "  (" + maxPlayers + " max)";
             if (isHost && Online) txt += AllReady() ? "  -  Tout le monde est prêt, lance la partie !" : "  -  En attente des joueurs...";
             else if (Online) txt += AllReady() ? "  -  En attente de l'hôte..." : "";
             infoText.text = txt;
         }
+    }
+
+    /// <summary>Réglage du nombre de bots, visible seulement pour l'hôte (pas besoin de modifier la scène).</summary>
+    private void OnGUI()
+    {
+        if (!Online || !NM.IsServer) return;
+        float k = Screen.height / 1080f;
+        if (botLabelStyle == null)
+        {
+            botLabelStyle = new GUIStyle(GUI.skin.box) { alignment = TextAnchor.MiddleCenter, fontStyle = FontStyle.Bold };
+            botButtonStyle = new GUIStyle(GUI.skin.button) { fontStyle = FontStyle.Bold };
+        }
+        botLabelStyle.fontSize = Mathf.RoundToInt(32 * k);
+        botButtonStyle.fontSize = Mathf.RoundToInt(40 * k);
+
+        float h = 70f * k, x = 30f * k, y = Screen.height - h - 30f * k;
+        if (GUI.Button(new Rect(x, y, h, h), "-", botButtonStyle)) SetBotCount(botCount - 1);
+        GUI.Box(new Rect(x + h + 10f * k, y, 220f * k, h), "BOTS : " + botCount, botLabelStyle);
+        if (GUI.Button(new Rect(x + h + 240f * k, y, h, h), "+", botButtonStyle)) SetBotCount(botCount + 1);
     }
 
     private static string GetLocalIP()

@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using Unity.Netcode;
 using UnityEngine;
 using UnityEngine.InputSystem;
@@ -6,7 +7,27 @@ using UnityEngine.InputSystem;
 public class Player : NetworkBehaviour
 {
     #region Variables
-    public ulong PlayerId => OwnerClientId;
+    /// <summary>Id dans GameManager.players : id du client, ou id de bot (voir GameManager.BotIdBase).</summary>
+    public ulong PlayerId => IsBot.Value ? BotId.Value : OwnerClientId;
+
+    /// <summary>Voiture pilotée par l'IA (possédée par l'hôte, jamais par un joueur).</summary>
+    public NetworkVariable<bool> IsBot { get; private set; } = new NetworkVariable<bool>(false, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Owner);
+    public NetworkVariable<ulong> BotId { get; private set; } = new NetworkVariable<ulong>(0, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Owner);
+
+    /// <summary>true quand la voiture a dépassé son prochain checkpoint sans passer dedans.</summary>
+    public NetworkVariable<bool> MissedCheckpoint { get; private set; } = new NetworkVariable<bool>(false, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Owner);
+
+    /// <summary>Toutes les voitures spawnées (joueurs et bots), par PlayerId.</summary>
+    private static readonly Dictionary<ulong, Player> registry = new Dictionary<ulong, Player>();
+    public static Player ById(ulong id) => registry.TryGetValue(id, out Player p) && p != null ? p : null;
+
+    /// <summary>Voiture du joueur de CETTE machine (pas un bot).</summary>
+    private bool IsLocalHuman => IsOwner && !IsBot.Value;
+
+    public Checkpoint NextCheckpoint => nextCheckpoint;
+
+    [Tooltip("Distance (m) au-delà du prochain checkpoint, dans le sens de la piste, à partir de laquelle il est considéré comme raté")]
+    [SerializeField] private float missedCheckpointDistance = 10f;
 
     /// <summary>
     /// Id of the checkpoint to pass next
@@ -52,7 +73,20 @@ public class Player : NetworkBehaviour
     private void SetNextCheckpoint(Checkpoint cp)
     {
         nextCheckpoint = cp;
-        if (IsOwner) Checkpoint.Highlight(cp);
+        if (IsLocalHuman) Checkpoint.Highlight(cp);
+    }
+
+    /// <summary>Appelé par l'hôte AVANT Spawn() : transforme cette voiture en bot.</summary>
+    public void ConfigureAsBot(ulong botId)
+    {
+        IsBot.Value = true;
+        BotId.Value = botId;
+        CarIndex.Value = carModels != null && carModels.Length > 0 ? Random.Range(0, carModels.Length) : 0;
+        if (playerInput != null) playerInput.enabled = false;
+        if (car != null) car.aiControlled = true;
+        BotDriver driver = gameObject.AddComponent<BotDriver>();
+        driver.skill = Random.Range(0.85f, 1f);
+        driver.laneOffset = Random.Range(-3f, 3f);
     }
 
     public void Start()
@@ -64,10 +98,13 @@ public class Player : NetworkBehaviour
     {
         base.OnNetworkSpawn();
 
-        playerInput.enabled = IsOwner;
-        guideLine.enabled = IsOwner;
-        if (IsOwner && nextCheckpoint != null) Checkpoint.Highlight(nextCheckpoint);
-        if (IsOwner)
+        registry[PlayerId] = this;
+        if (IsBot.Value && car != null) car.aiControlled = true;
+
+        playerInput.enabled = IsLocalHuman;
+        guideLine.enabled = IsLocalHuman;
+        if (IsLocalHuman && nextCheckpoint != null) Checkpoint.Highlight(nextCheckpoint);
+        if (IsLocalHuman)
         {
             CameraManager.Instance.SetViewPoint(viewpoints[_currentViewpointIndex]);
             CarIndex.Value = CarSelector.SelectedIndex;   // la voiture choisie dans le menu
@@ -80,6 +117,7 @@ public class Player : NetworkBehaviour
     public override void OnNetworkDespawn()
     {
         CarIndex.OnValueChanged -= OnCarIndexChanged;
+        if (registry.TryGetValue(PlayerId, out Player p) && p == this) registry.Remove(PlayerId);
         base.OnNetworkDespawn();
     }
 
@@ -114,6 +152,7 @@ public class Player : NetworkBehaviour
     public override void OnGainedOwnership()
     {
         base.OnGainedOwnership();
+        if (IsBot.Value) return;   // un bot ne prend jamais le clavier ni la caméra
         playerInput.enabled = true;
         guideLine.enabled = true;
         if (nextCheckpoint != null) Checkpoint.Highlight(nextCheckpoint);
@@ -153,12 +192,14 @@ public class Player : NetworkBehaviour
         {
             NextCheckpointId.Value = nextCheckpoint.NextCheckpoint.Id;
             SetNextCheckpoint(nextCheckpoint.NextCheckpoint);
+            MissedCheckpoint.Value = false;
             Debug.Log($"Player ('{name}':{PlayerId}) passed checkpoint ('{nextCheckpoint.name}':{nextCheckpoint.Id})");
         }
         else
         {
             // dernier checkpoint : un tour de plus, et on repart sur le premier
             LapsDone.Value++;
+            MissedCheckpoint.Value = false;
             Debug.Log($"Player ('{name}':{PlayerId}) finished lap {LapsDone.Value}");
             if (firstCheckpoint != null)
             {
@@ -213,19 +254,60 @@ public class Player : NetworkBehaviour
 
     private void Update()
     {
-        if (!IsOwner) // only your own player controls your camera
+        if (!IsOwner) // only your own player (and the host's bots) are driven here
             return;
 
-        // La voiture reste bloquée pendant la pioche des cartes et le décompte
+        // La voiture reste bloquée pendant la pioche des cartes, le décompte, et si le joueur est éliminé (AFK)
+        GameManager gm = GameManager.instance;
+        int phase = gm != null && gm.IsSpawned ? gm.racePhase.Value : GameManager.PhaseNone;
         if (car != null)
         {
-            GameManager gm = GameManager.instance;
-            int phase = gm != null && gm.IsSpawned ? gm.racePhase.Value : GameManager.PhaseNone;
-            car.locked = phase == GameManager.PhaseDraw || phase == GameManager.PhaseCountdown;
+            bool dnf = gm != null && gm.IsSpawned && gm.TryGetData(PlayerId, out PlayerData me) && me.dnf;
+            car.locked = phase == GameManager.PhaseDraw || phase == GameManager.PhaseCountdown || dnf;
         }
+
+        UpdateMissedCheckpoint(phase);
+
+        if (IsBot.Value)
+            return;
 
         if (Keyboard.current != null && Keyboard.current.cKey.wasPressedThisFrame)
             NextView();
+    }
+    /// <summary>
+    /// Checkpoint raté : la voiture est passée à côté du prochain checkpoint et continue la piste.
+    /// On regarde si elle est « devant » le checkpoint dans le sens de la piste (vers le checkpoint suivant).
+    /// </summary>
+    private void UpdateMissedCheckpoint(int phase)
+    {
+        bool missed = false;
+        if (phase == GameManager.PhaseRacing && nextCheckpoint != null)
+        {
+            Vector3 cp = nextCheckpoint.transform.position;
+            Checkpoint after = nextCheckpoint.NextCheckpoint != null ? nextCheckpoint.NextCheckpoint : firstCheckpoint;
+            Checkpoint before = nextCheckpoint.Id > 0 ? Checkpoint.ById(nextCheckpoint.Id - 1)
+                              : LapsDone.Value > 0 ? LastCheckpoint() : null;
+
+            // « normale » de la porte : moyenne des directions arrivée (précédent -> prochain) et départ (prochain -> suivant)
+            Vector3 dirIn = before != null && before != nextCheckpoint ? Flat(cp - before.transform.position).normalized : Vector3.zero;
+            Vector3 dirOut = after != null && after != nextCheckpoint ? Flat(after.transform.position - cp).normalized : Vector3.zero;
+            Vector3 n = dirIn + dirOut;
+            if (n.sqrMagnitude < 0.1f) n = dirIn.sqrMagnitude > 0f ? dirIn : dirOut;   // épingle à 180° : on garde l'arrivée
+
+            if (n.sqrMagnitude > 0.01f)
+                missed = Vector3.Dot(Flat(transform.position - cp), n.normalized) > missedCheckpointDistance;
+        }
+        if (MissedCheckpoint.Value != missed) MissedCheckpoint.Value = missed;
+    }
+
+    private static Vector3 Flat(Vector3 v) { v.y = 0f; return v; }
+
+    private Checkpoint LastCheckpoint()
+    {
+        Checkpoint c = firstCheckpoint;
+        int guard = 0;
+        while (c != null && c.NextCheckpoint != null && guard++ < 1000) c = c.NextCheckpoint;
+        return c;
     }
     #endregion //Core
 

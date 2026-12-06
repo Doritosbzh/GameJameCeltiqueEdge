@@ -5487,7 +5487,7 @@ MonoBehaviour:
   carSpeed: 0
   isDrifting: 0
   isTractionLocked: 0
-  lateralGrip: 6
+  lateralGrip: 4
   driftGrip: 0.4
   highSpeedSteerReduction: 0.6
   driftYawAssist: 0.3

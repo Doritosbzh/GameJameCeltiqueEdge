@@ -108,10 +108,12 @@ public class RaceHUD : MonoBehaviour
             bool local = p.id == nm.LocalClientId;
             entries.Add(new ScoreEntry
             {
-                playerName = local ? "You" : "JOUEUR " + p.rang,
+                playerName = local ? "You"
+                           : p.isBot ? "BOT " + (p.id - GameManager.BotIdBase + 1)
+                           : "JOUEUR " + p.rang,
                 score = p.points,
                 finishedPlace = p.finishPlace,
-                rightPosition = p.finishPlace == p.targetNum,
+                rightPosition = !p.dnf && p.finishPlace == p.targetNum,
                 isLocalPlayer = local,
             });
         }
@@ -170,6 +172,36 @@ public class RaceHUD : MonoBehaviour
             Label(new Rect(0, 20f * k, W, 60f * k), "TOUR " + lap + " / " + gm.totalLaps, mid);
             Label(new Rect(0, 80f * k, W, 50f * k),
                   me.points + " pts   carte : " + (me.targetNum > 0 ? me.targetNum.ToString() : "?"), small);
+
+            if (me.dnf)
+            {
+                Label(new Rect(0, H * 0.3f, W, 120f * k), "<color=#ff4060>ÉLIMINÉ</color>", mid);
+                Label(new Rect(0, H * 0.3f + 90f * k, W, 60f * k), "Aucun checkpoint passé à temps : 0 point", small);
+            }
+            else if (me.finishPlace == 0)
+            {
+                // chrono anti-AFK : temps restant pour atteindre le prochain checkpoint
+                float left = Mathf.Max(0f, me.cpDeadline - gm.raceTime.Value);
+                string col = left < 10f ? "#ff4060" : "#ffffff";
+                Label(new Rect(0, 130f * k, W, 50f * k), "<color=" + col + ">CHECKPOINT : " + Mathf.CeilToInt(left) + " s</color>", small);
+                if (left < 10f)
+                    Label(new Rect(0, H * 0.22f, W, 120f * k), "<color=#ff4060>" + Mathf.CeilToInt(left) + "</color>", mid);
+
+                if (me.missed)
+                    Label(new Rect(0, H * 0.32f, W, 70f * k), "<color=#ff4060>CHECKPOINT RATÉ !  Fais demi-tour - pas de points</color>", mid);
+            }
+
+            // niveau de drift (relâcher le frein à main = turbo)
+            var carCtrl = target != null ? target.GetComponent<PrometeoCarController>() : null;
+            if (carCtrl != null && carCtrl.IsDriftActive)
+            {
+                string[] tiers = { "DRIFT", "DRIFT  ★", "DRIFT  ★★", "DRIFT  ★★★" };
+                string[] cols = { "#ffffff", "#5ad1ff", "#ffb020", "#ff50c8" };
+                int t = Mathf.Clamp(carCtrl.DriftTier, 0, 3);
+                Label(new Rect(0, H * 0.75f, W, 70f * k), "<color=" + cols[t] + ">" + tiers[t] + "</color>", mid);
+            }
+            else if (carCtrl != null && carCtrl.IsBoosting)
+                Label(new Rect(0, H * 0.75f, W, 70f * k), "<color=#ff50c8>TURBO !</color>", mid);
         }
     }
 

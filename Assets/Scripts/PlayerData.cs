@@ -12,6 +12,10 @@ public struct PlayerData : INetworkSerializable, IEquatable<PlayerData>
     public int place;         // place actuelle en course (1 = premier)
     public int finishPlace;   // place d'arrivée (0 = pas encore arrivé)
     public int laps;          // tours terminés
+    public bool isBot;        // voiture pilotée par l'IA (spawnée par l'hôte)
+    public bool missed;       // a dépassé son prochain checkpoint sans passer dedans -> ne gagne pas de points
+    public bool dnf;          // éliminé : n'a pas passé de checkpoint à temps (AFK)
+    public float cpDeadline;  // raceTime avant lequel il doit passer son prochain checkpoint
 
     public readonly bool Equals(PlayerData other)
     {
@@ -23,7 +27,11 @@ public struct PlayerData : INetworkSerializable, IEquatable<PlayerData>
             && revealed == other.revealed
             && place == other.place
             && finishPlace == other.finishPlace
-            && laps == other.laps;
+            && laps == other.laps
+            && isBot == other.isBot
+            && missed == other.missed
+            && dnf == other.dnf
+            && cpDeadline == other.cpDeadline;
     }
 
     public void NetworkSerialize<T>(BufferSerializer<T> serializer) where T : IReaderWriter
@@ -37,5 +45,9 @@ public struct PlayerData : INetworkSerializable, IEquatable<PlayerData>
         serializer.SerializeValue(ref place);
         serializer.SerializeValue(ref finishPlace);
         serializer.SerializeValue(ref laps);
+        serializer.SerializeValue(ref isBot);
+        serializer.SerializeValue(ref missed);
+        serializer.SerializeValue(ref dnf);
+        serializer.SerializeValue(ref cpDeadline);
     }
 }

@@ -160,12 +160,23 @@ public class PrometeoCarController : MonoBehaviour
   // INPUT (filled by PlayerInput "Send Messages")
   float throttleInput, reverseInput, steerInput, handbrakeInput;
 
-  void OnAccelerate(InputValue v) { throttleInput = v.Get<float>(); }
-  void OnBrake(InputValue v) { reverseInput = v.Get<float>(); } // S / reverse in this controller
-  void OnSteer(InputValue v) { steerInput = v.Get<float>(); }
-  void OnHandbrake(InputValue v) { handbrakeInput = v.Get<float>(); }
+  void OnAccelerate(InputValue v) { if (!aiControlled) throttleInput = v.Get<float>(); }
+  void OnBrake(InputValue v) { if (!aiControlled) reverseInput = v.Get<float>(); } // S / L2 : brake while moving forward, then reverse
+  void OnSteer(InputValue v) { if (!aiControlled) steerInput = v.Get<float>(); }
+  void OnHandbrake(InputValue v) { if (!aiControlled) handbrakeInput = v.Get<float>(); }
 
   [HideInInspector] public bool locked; // true = car is held in place (card draw, countdown...)
+  [HideInInspector] public bool aiControlled; // true = driven by a BotDriver (keyboard / gamepad ignored)
+
+  /// <summary>Input for bots. throttle/brake 0..1, steer -1..1.</summary>
+  public void SetAIInput(float throttle, float brake, float steer, bool handbrake)
+  {
+    aiControlled = true;
+    throttleInput = Mathf.Clamp01(throttle);
+    reverseInput = Mathf.Clamp01(brake);
+    steerInput = Mathf.Clamp(steer, -1f, 1f);
+    handbrakeInput = handbrake ? 1f : 0f;
+  }
 
   [Space(10)]
   [Tooltip("Sideways grip while driving normally. Higher = car follows its wheels more (less 'crab').")]
@@ -177,17 +188,72 @@ public class PrometeoCarController : MonoBehaviour
   [Tooltip("Steering is reduced by this fraction at top speed, for stable high-speed driving.")]
   [Range(0f, 0.9f)]
   public float highSpeedSteerReduction = 0.6f;
-  [Tooltip("Extra yaw help while drifting so the car rotates nicely into the slide.")]
-  [Range(0f, 5f)]
-  public float driftYawAssist = 0.3f;
-  [Tooltip("Maximum spin rate (rad/s) allowed while drifting. Prevents spin-outs / U-turns.")]
-  [Range(0.5f, 4f)]
-  public float maxDriftYawRate = 1.4f;
+  [Header("Brakes")]
+  [Tooltip("Extra arcade deceleration (m/s²) at full brake, on top of the wheel brakes.")]
+  [Range(0f, 60f)]
+  public float brakeDeceleration = 22f;
+  [Tooltip("Below this speed (km/h), holding brake starts reversing instead of braking.")]
+  [Range(1f, 20f)]
+  public float reverseEngageSpeed = 5f;
+
+  [Header("Arcade handling")]
+  [Tooltip("Turn rate (deg/s) at full lock at low / medium speed.")]
+  [Range(30f, 250f)]
+  public float turnRateLow = 115f;
+  [Tooltip("Turn rate (deg/s) at full lock at high speed (Steer Reference Speed).")]
+  [Range(10f, 150f)]
+  public float turnRateHigh = 50f;
+  [Tooltip("How strongly the car follows the wanted turn rate. Higher = more direct, no wobble / spin-out.")]
+  [Range(0f, 20f)]
+  public float yawResponse = 7f;
+
+  [Header("Drift (handbrake + steer)")]
+  [Tooltip("Minimum speed (km/h) to start a drift.")]
+  [Range(10f, 120f)]
+  public float driftMinSpeed = 35f;
+  [Tooltip("Turn rate (deg/s) while drifting with the stick held into the turn.")]
+  [Range(30f, 250f)]
+  public float driftTurnRate = 95f;
+  [Tooltip("How fast the slide realigns with the car while drifting. Lower = bigger drift angle.")]
+  [Range(0.5f, 8f)]
+  public float driftAlign = 3f;
+  [Tooltip("Drift time (s) needed for boost level 1, 2 and 3.")]
+  public float[] driftTierTimes = { 0.7f, 1.6f, 2.8f };
+  [Tooltip("Boost duration (s) per drift level when the handbrake is released.")]
+  [Range(0f, 2f)]
+  public float boostDurationPerTier = 0.45f;
+  [Tooltip("Boost push (m/s²).")]
+  [Range(0f, 60f)]
+  public float boostAcceleration = 18f;
+
+  [Header("Steering feel")]
+  [Tooltip("Gamepad stick response. 1 = linear, higher = more precise near the center. Full stick = full lock.")]
+  [Range(1f, 3f)]
+  public float stickCurve = 1.6f;
+  [Tooltip("How fast the wheel recenters with the keyboard (per second).")]
+  [Range(2f, 20f)]
+  public float keyboardSteerReturn = 10f;
+  [Tooltip("Speed (km/h) at which steering reduction is at its maximum.")]
+  [Range(60f, 400f)]
+  public float steerReferenceSpeed = 180f;
+  [Tooltip("How much the front wheels follow a slide on their own (0 = off).")]
+  [Range(0f, 1f)]
+  public float counterSteerAssist = 0.35f;
 
   float driftAmount;          // 0 = full grip, 1 = full drift
   float rearBaseStiffnessL, rearBaseStiffnessR;
   float steerTarget;          // current smoothed steering input -1..1
   bool touchControlsSetup = false;
+
+  bool driftActive;           // handbrake drift in progress
+  float driftDir;             // -1 left, +1 right (locked when the drift starts)
+  float driftTime;            // charge of the current drift (s)
+  float boostTimer;           // remaining mini-turbo (s)
+
+  /// <summary>Boost level reached by the current drift (0 to 3).</summary>
+  public int DriftTier { get; private set; }
+  public bool IsDriftActive => driftActive;
+  public bool IsBoosting => boostTimer > 0f;
 
   void Start()
   {
@@ -236,9 +302,9 @@ public class PrometeoCarController : MonoBehaviour
   {
     float dt = Time.fixedDeltaTime;
 
-    // ---- Read input (keyboard/gamepad or touch) ----
+    // ---- Read input (keyboard/gamepad, bot or touch) ----
     float throttle = throttleInput, reverse = reverseInput, steer = steerInput, handbrake = handbrakeInput;
-    if (useTouchControls && touchControlsSetup)
+    if (useTouchControls && touchControlsSetup && !aiControlled)
     {
       throttle = throttlePTI.buttonPressed ? 1f : 0f;
       reverse = reversePTI.buttonPressed ? 1f : 0f;
@@ -250,10 +316,12 @@ public class PrometeoCarController : MonoBehaviour
       ApplyTorque(0f, brakeForce * 2f);
       frontLeftCollider.steerAngle = 0f;
       frontRightCollider.steerAngle = 0f;
+      driftActive = false; driftTime = 0f; DriftTier = 0; boostTimer = 0f;
       return;
     }
+    throttle = Mathf.Clamp01(throttle);
+    reverse = Mathf.Clamp01(reverse);
     bool handbrakeHeld = handbrake > 0.1f;
-    float drive = Mathf.Clamp(throttle - reverse, -1f, 1f);
 
     // ---- Car data ----
     Vector3 localVel = transform.InverseTransformDirection(carRigidbody.linearVelocity);
@@ -263,50 +331,123 @@ public class PrometeoCarController : MonoBehaviour
     float speedKmh = Mathf.Abs(carSpeed);
     float speed01 = Mathf.Clamp01(speedKmh / Mathf.Max(1, maxSpeed));
     bool grounded = rearLeftCollider.isGrounded || rearRightCollider.isGrounded;
+    float maxMotor = accelerationMultiplier * 60f;
 
+    // ---- Drift state (handbrake + steer = drift, release = boost) ----
+    UpdateDrift(dt, handbrakeHeld, Mathf.Clamp(steer, -1f, 1f), speedKmh, grounded);
     isTractionLocked = handbrakeHeld;
-    isDrifting = grounded && speedKmh > 15f && Mathf.Abs(localVelocityX) > 2.5f;
+    isDrifting = driftActive || (grounded && speedKmh > 15f && Mathf.Abs(localVelocityX) > 2.5f);
 
-    // ---- Steering (speed sensitive, smoothed) ----
-    steerTarget = Mathf.MoveTowards(steerTarget, Mathf.Clamp(steer, -1f, 1f), dt * (3f + 10f * steeringSpeed));
+    // ---- Steering input (smoothed) ----
+    // Gamepad stick / bot: analog & progressive, full stick = full lock.
+    // Keyboard: eased in, fast return to center.
+    float rawSteer = Mathf.Clamp(steer, -1f, 1f);
+    Gamepad pad = Gamepad.current;
+    bool analogSteer = aiControlled || (pad != null && Mathf.Abs(pad.leftStick.x.ReadValue()) > 0.001f);
+    float steerGoal, steerRate;
+    if (aiControlled)
+    {
+      steerGoal = rawSteer;
+      steerRate = 8f;
+    }
+    else if (analogSteer)
+    {
+      float t = Mathf.Clamp01(Mathf.InverseLerp(0f, 0.95f, Mathf.Abs(rawSteer))); // >=0.95 => full lock
+      steerGoal = Mathf.Sign(rawSteer) * Mathf.Pow(t, stickCurve);
+      steerRate = 14f;
+    }
+    else
+    {
+      steerGoal = rawSteer;
+      bool buildingUp = Mathf.Abs(steerGoal) > Mathf.Abs(steerTarget) && steerGoal * steerTarget >= 0f;
+      steerRate = buildingUp ? 5f + 4f * steeringSpeed : keyboardSteerReturn;
+    }
+    steerTarget = Mathf.MoveTowards(steerTarget, steerGoal, dt * steerRate);
     steeringAxis = steerTarget;
-    float angle = steerTarget * maxSteeringAngle * (1f - highSpeedSteerReduction * speed01);
+
+    float steerSpeed01 = Mathf.Clamp01(speedKmh / Mathf.Min(maxSpeed, steerReferenceSpeed));
+    float angle;
+    if (driftActive)
+    {
+      // front wheels counter-steer visually while the rear slides
+      angle = Mathf.Clamp(-driftDir * 12f + steerTarget * 18f, -maxSteeringAngle, maxSteeringAngle);
+    }
+    else
+    {
+      angle = steerTarget * maxSteeringAngle * (1f - highSpeedSteerReduction * steerSpeed01);
+      // Counter-steer assist: when the car slides, the front wheels help to follow the slide.
+      if (localVelocityZ > 3f && grounded)
+      {
+        float slip = Mathf.Atan2(localVelocityX, localVelocityZ) * Mathf.Rad2Deg;
+        angle += Mathf.Clamp(slip * counterSteerAssist, -15f, 15f);
+      }
+    }
     frontLeftCollider.steerAngle = angle;
     frontRightCollider.steerAngle = angle;
 
     // ---- Engine / brakes ----
+    // Pressing reverse while going forward = BRAKE. It only reverses once (almost) stopped.
+    float engageMs = reverseEngageSpeed / 3.6f;
+    float braking = 0f, drive = 0f;
+    if (reverse > 0.05f && localVelocityZ > engageMs) braking = reverse;          // forward + brake pedal
+    else if (throttle > 0.05f && localVelocityZ < -engageMs) braking = throttle;  // backward + gas pedal
+    else drive = throttle - reverse;
+
     float motor = 0f, brake = 0f;
-    bool wantsAgainstMotion = (drive > 0.1f && localVelocityZ < -1f) || (drive < -0.1f && localVelocityZ > 1f);
-    if (wantsAgainstMotion && !handbrakeHeld)
+    if (braking > 0f)
     {
-      brake = brakeForce;
+      throttleAxis = Mathf.MoveTowards(throttleAxis, 0f, dt * 6f);
+      brake = Mathf.Max(brakeForce, maxMotor * 1.5f) * braking; // always stronger than the engine
+      if (grounded)
+      {
+        Vector3 v = carRigidbody.linearVelocity;
+        Vector3 h = new Vector3(v.x, 0f, v.z);
+        float hMag = h.magnitude;
+        if (hMag > 0.1f)
+        {
+          h -= h / hMag * Mathf.Min(hMag, brakeDeceleration * braking * dt);
+          carRigidbody.linearVelocity = new Vector3(h.x, v.y, h.z);
+        }
+      }
     }
-    else if (Mathf.Abs(drive) > 0.1f)
+    else if (Mathf.Abs(drive) > 0.05f)
     {
       float limit = drive > 0f ? maxSpeed : maxReverseSpeed;
       // Smooth power falloff near top speed instead of a hard cut.
       float falloff = Mathf.Clamp01((limit - speedKmh) / (limit * 0.25f));
       throttleAxis = Mathf.MoveTowards(throttleAxis, drive, dt * 4f);
-      motor = accelerationMultiplier * 60f * throttleAxis * falloff;
+      motor = maxMotor * throttleAxis * falloff;
     }
     else
     {
       throttleAxis = Mathf.MoveTowards(throttleAxis, 0f, dt * 6f);
-      brake = handbrakeHeld ? 0f : decelerationMultiplier * 25f; // gentle engine braking (none while drifting)
+      brake = driftActive ? 0f : decelerationMultiplier * 25f; // gentle engine braking (none while drifting)
     }
 
     ApplyTorque(motor, brake);
+    if (handbrakeHeld && !driftActive)
+    {
+      // handbrake without steering: rear wheels brake
+      rearLeftCollider.brakeTorque = Mathf.Max(brake, maxMotor * 0.8f);
+      rearRightCollider.brakeTorque = Mathf.Max(brake, maxMotor * 0.8f);
+    }
 
-    // ---- Grip / drift ----
-    driftAmount = Mathf.MoveTowards(driftAmount, handbrakeHeld && speedKmh > 10f ? 1f : 0f, dt * (handbrakeHeld ? 2.5f : 2f));
-    float rearStiff = Mathf.Lerp(1f, 0.75f, driftAmount);
+    // ---- Mini-turbo after a drift ----
+    if (boostTimer > 0f)
+    {
+      boostTimer -= dt;
+      if (grounded) carRigidbody.AddForce(transform.forward * boostAcceleration, ForceMode.Acceleration);
+    }
+
+    // ---- Grip / turning ----
+    driftAmount = Mathf.MoveTowards(driftAmount, driftActive ? 1f : 0f, dt * (driftActive ? 4f : 2.5f));
+    float rearStiff = Mathf.Lerp(1f, 0.45f, driftAmount);
     SetRearStiffness(rearBaseStiffnessL * rearStiff, rearBaseStiffnessR * rearStiff);
 
     if (grounded)
     {
-      float grip = lateralGrip * Mathf.Lerp(1f, driftGrip, driftAmount);
-      // Rotate the velocity toward the car's heading WITHOUT losing speed
-      // (killing the sideways speed made the drift feel like braking).
+      float align = Mathf.Lerp(lateralGrip, driftAlign, driftAmount);
+      // Rotate the velocity toward the car's heading WITHOUT losing speed.
       Vector3 horiz = carRigidbody.linearVelocity;
       float vy = horiz.y;
       horiz.y = 0f;
@@ -317,23 +458,70 @@ public class PrometeoCarController : MonoBehaviour
         fwd.y = 0f;
         fwd.Normalize();
         if (Vector3.Dot(horiz, fwd) < 0f) fwd = -fwd;
-        Vector3 dir = Vector3.Slerp(horiz / mag, fwd, Mathf.Clamp01(grip * dt));
+        Vector3 dir = Vector3.Slerp(horiz / mag, fwd, Mathf.Clamp01(align * dt));
         horiz = dir * mag;
         carRigidbody.linearVelocity = new Vector3(horiz.x, vy, horiz.z);
       }
 
-      // Help the car rotate into the slide while drifting.
-      if (driftAmount > 0.05f)
-        carRigidbody.AddTorque(transform.up * steerTarget * driftYawAssist * driftAmount * speed01 * 8f, ForceMode.Acceleration);
-
-      // Hard cap on spin rate: the car can slide but never spins into a U-turn.
-      Vector3 av = carRigidbody.angularVelocity;
-      av.y = Mathf.Clamp(av.y, -maxDriftYawRate, maxDriftYawRate);
-      carRigidbody.angularVelocity = av;
+      // Arcade yaw control: the car turns at a predictable rate that depends on speed.
+      // This is what makes keyboard driving easy (no twitchy 45° lock at 200 km/h, no spin-outs).
+      if (Mathf.Abs(localVelocityZ) > 1f)
+      {
+        float desiredDeg;
+        if (driftActive)
+        {
+          // stick into the drift = tight, neutral = medium, counter-steer = wide
+          float into = Mathf.Clamp(0.55f + 0.45f * steerTarget * driftDir, 0.25f, 1f);
+          desiredDeg = driftDir * driftTurnRate * into;
+        }
+        else
+        {
+          float rate = Mathf.Lerp(turnRateLow, turnRateHigh, steerSpeed01);
+          float lowSpeedFade = Mathf.Clamp01(speedKmh / 20f); // a car can't turn on the spot
+          desiredDeg = steerTarget * rate * lowSpeedFade * Mathf.Sign(localVelocityZ);
+        }
+        Vector3 av = carRigidbody.angularVelocity;
+        float current = Vector3.Dot(av, transform.up);
+        float next = Mathf.Lerp(current, desiredDeg * Mathf.Deg2Rad, 1f - Mathf.Exp(-yawResponse * dt));
+        carRigidbody.angularVelocity = av + transform.up * (next - current);
+      }
 
       // Mild downforce for stability at speed.
       carRigidbody.AddForce(-transform.up * (Mathf.Min(carRigidbody.linearVelocity.sqrMagnitude * 0.008f, 12f)), ForceMode.Acceleration);
     }
+  }
+
+  void UpdateDrift(float dt, bool handbrakeHeld, float steer, float speedKmh, bool grounded)
+  {
+    if (!driftActive)
+    {
+      if (handbrakeHeld && grounded && localVelocityZ > 0f && speedKmh > driftMinSpeed && Mathf.Abs(steer) > 0.3f)
+      {
+        driftActive = true;
+        driftDir = Mathf.Sign(steer);
+        driftTime = 0f;
+        DriftTier = 0;
+      }
+      return;
+    }
+
+    bool cancelled = localVelocityZ < 0f || speedKmh < driftMinSpeed * 0.5f; // spun / crashed: no reward
+    if (!handbrakeHeld || cancelled)
+    {
+      driftActive = false;
+      if (!cancelled && DriftTier > 0) boostTimer = DriftTier * boostDurationPerTier;
+      driftTime = 0f;
+      DriftTier = 0;
+      return;
+    }
+
+    // charges faster when the stick is held into the drift
+    if (grounded) driftTime += dt * (steer * driftDir > 0.3f ? 1.3f : 0.8f);
+    int tier = 0;
+    if (driftTierTimes != null)
+      for (int i = 0; i < driftTierTimes.Length && i < 3; i++)
+        if (driftTime >= driftTierTimes[i]) tier = i + 1;
+    DriftTier = tier;
   }
 
   void Update()
